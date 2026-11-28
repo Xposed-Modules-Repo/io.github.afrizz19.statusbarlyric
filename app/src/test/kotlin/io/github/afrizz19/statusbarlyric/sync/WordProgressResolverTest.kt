@@ -90,4 +90,13 @@ class WordProgressResolverTest {
     fun `empty words returns zero`() {
         assertEquals(0f, WordProgressResolver.charOffsetAt(emptyList(), 1000), 0.01f)
     }
+
+    @Test
+    fun `interpolatePositionMs extrapolates from anchor and clamps at line end`() {
+        assertEquals(1250L, WordProgressResolver.interpolatePositionMs(1200L, 50L, speed = 1f, maxPosMs = 2000L))
+        assertEquals(1300L, WordProgressResolver.interpolatePositionMs(1200L, 50L, speed = 2f, maxPosMs = 2000L))
+        assertEquals(1200L, WordProgressResolver.interpolatePositionMs(1200L, -25L, speed = 1f, maxPosMs = 2000L))
+        assertEquals(1250L, WordProgressResolver.interpolatePositionMs(1200L, 50L, speed = 0f, maxPosMs = 2000L))
+        assertEquals(2000L, WordProgressResolver.interpolatePositionMs(1900L, 500L, speed = 1f, maxPosMs = 2000L))
+    }
 }

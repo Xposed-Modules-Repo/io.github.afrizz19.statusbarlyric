@@ -131,7 +131,7 @@ object LyricController {
         val active = currentEngine.activeLineAt(pos)
         val text = active?.text?.takeIf { it.isNotBlank() }
         render(text)
-        pushWordProgress(style, active, pos)
+        pushWordProgress(style, active, pos, track.speed)
     }
 
     /**
@@ -141,7 +141,12 @@ object LyricController {
      * No-ops in line mode, and for a track whose provider had no word data — that line then
      * keeps drawing exactly as it does in line mode, which is the chosen fallback.
      */
-    private fun pushWordProgress(style: LyricPrefs.Style, active: ActiveLine?, pos: Long) {
+    private fun pushWordProgress(
+        style: LyricPrefs.Style,
+        active: ActiveLine?,
+        pos: Long,
+        playbackSpeed: Float,
+    ) {
         val words = active?.words
         if (style.mode != LyricPrefs.MODE_WORD || words.isNullOrEmpty()) {
             for (slot in slots) slot.lyric.get()?.clearWordProgress()
@@ -164,6 +169,7 @@ object LyricController {
                 smooth = style.wordSmooth,
                 words = words,
                 positionMs = pos,
+                playbackSpeed = playbackSpeed,
             )
         }
     }
