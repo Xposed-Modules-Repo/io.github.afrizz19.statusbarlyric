@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -54,12 +56,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.afrizz19.statusbarlyric.BuildConfig
 import io.github.afrizz19.statusbarlyric.api.LrcMuxApiClient
 import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
+import kotlin.math.roundToInt
 
 /**
  * Status / setup screen and the module's settings. The hook picks changes up from the
@@ -110,6 +114,7 @@ private fun SetupScreen() {
         SectionLabel("Settings")
         SyncSetting(style) { update(it) }
         ModeSetting(style) { update(it) }
+        LayoutSetting(style) { update(it) }
         ColorSetting(style) { update(it) }
         ShadowSetting(style) { update(it) }
         OutlineSetting(style) { update(it) }
@@ -160,6 +165,7 @@ private fun StylePreview(style: LyricPrefs.Style) {
     val fill = if (following) Color(0xFFE8E8E8) else Color(style.textColor)
     val wordMode = style.mode == LyricPrefs.MODE_WORD
     val dim = Color(LyricPrefs.dimColorFor(style, fill.toArgb()))
+    val widthFraction = LyricPrefs.clampMaxWidthPercent(style.maxWidthPercent) / 100f
 
     val base = TextStyle(
         fontSize = 15.sp,
@@ -170,40 +176,126 @@ private fun StylePreview(style: LyricPrefs.Style) {
         ) else null,
     )
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color(0xFF202124), RoundedCornerShape(8.dp))
             .padding(horizontal = 12.dp, vertical = 12.dp),
-        contentAlignment = Alignment.CenterStart,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        // Stroke behind, fill on top — the same two passes the status bar view does.
-        if (style.outlineOn && style.outlineWidthDp > 0f) {
-            Text(
-                PREVIEW_TEXT,
-                color = Color(style.outlineColor),
-                style = base.copy(drawStyle = Stroke(width = style.outlineWidthDp * 2f)),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val previewMaxLines = if (style.marquee) 1 else 2
+            val previewSoftWrap = !style.marquee
+            val previewOverflow = if (style.marquee) TextOverflow.Clip else TextOverflow.Ellipsis
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(widthFraction)
+                    .clipToBounds()
+                    .let {
+                        if (style.marquee) it.basicMarquee(iterations = Int.MAX_VALUE) else it
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                // Stroke behind, fill on top — the same two passes the status bar view does.
+                if (style.outlineOn && style.outlineWidthDp > 0f) {
+                    Text(
+                        PREVIEW_TEXT,
+                        color = Color(style.outlineColor),
+                        style = base.copy(drawStyle = Stroke(width = style.outlineWidthDp * 2f)),
+                        maxLines = previewMaxLines,
+                        softWrap = previewSoftWrap,
+                        overflow = previewOverflow,
+                    )
+                }
+                if (wordMode) {
+                    // Frozen mid-sweep, so the two colours are both visible at a glance.
+                    Text(
+                        buildAnnotatedString {
+                            val at = (PREVIEW_TEXT.length * PREVIEW_SUNG_FRACTION).toInt()
+                            withStyle(SpanStyle(color = fill)) { append(PREVIEW_TEXT.take(at)) }
+                            withStyle(SpanStyle(color = dim)) { append(PREVIEW_TEXT.drop(at)) }
+                        },
+                        style = base,
+                        maxLines = previewMaxLines,
+                        softWrap = previewSoftWrap,
+                        overflow = previewOverflow,
+                    )
+                } else {
+                    Text(
+                        PREVIEW_TEXT,
+                        color = fill,
+                        style = base,
+                        maxLines = previewMaxLines,
+                        softWrap = previewSoftWrap,
+                        overflow = previewOverflow,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .width(1.dp)
+                    .height(18.dp)
+                    .background(Color(0x33FFFFFF)),
             )
-        }
-        if (wordMode) {
-            // Frozen mid-sweep, so the two colours are both visible at a glance.
-            Text(
-                buildAnnotatedString {
-                    val at = (PREVIEW_TEXT.length * PREVIEW_SUNG_FRACTION).toInt()
-                    withStyle(SpanStyle(color = fill)) { append(PREVIEW_TEXT.take(at)) }
-                    withStyle(SpanStyle(color = dim)) { append(PREVIEW_TEXT.drop(at)) }
-                },
-                style = base,
-            )
-        } else {
-            Text(PREVIEW_TEXT, color = fill, style = base)
         }
         if (following) {
             Text(
-                "  (follows the clock colour)",
+                "(follows the clock colour)",
                 color = Color(0xFF8A8A8A),
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 26.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LayoutSetting(style: LyricPrefs.Style, onChange: (LyricPrefs.Style) -> Unit) {
+    Card {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Max width", style = MaterialTheme.typography.titleSmall)
+                TextButton(
+                    onClick = {
+                        onChange(style.copy(maxWidthPercent = LyricPrefs.DEF_MAX_WIDTH_PERCENT))
+                    },
+                    enabled = style.maxWidthPercent != LyricPrefs.DEF_MAX_WIDTH_PERCENT,
+                ) { Text("Reset") }
+            }
+
+            Text(
+                "${style.maxWidthPercent}% of screen width",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Slider(
+                value = style.maxWidthPercent.toFloat(),
+                onValueChange = {
+                    val percent = LyricPrefs.clampMaxWidthPercent(it.roundToInt())
+                    onChange(style.copy(maxWidthPercent = percent))
+                },
+                valueRange = LyricPrefs.MAX_WIDTH_PERCENT_MIN.toFloat()..LyricPrefs.MAX_WIDTH_PERCENT_MAX.toFloat(),
+                steps = LyricPrefs.MAX_WIDTH_PERCENT_MAX - LyricPrefs.MAX_WIDTH_PERCENT_MIN - 1,
+            )
+            Text(
+                "Lower this if a Dynamic Island or punch-hole covers the lyrics.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+
+            ToggleHeader("Marquee long lines", style.marquee) {
+                onChange(style.copy(marquee = it))
+            }
+            Text(
+                "Scroll overflowing lines horizontally to the left instead of wrapping " +
+                    "onto two rows.",
+                style = MaterialTheme.typography.bodySmall,
             )
         }
     }
@@ -659,7 +751,7 @@ private fun Footer() {
     Spacer(Modifier.height(8.dp))
 }
 
-private const val PREVIEW_TEXT = "It's a cruel summer"
+private const val PREVIEW_TEXT = "It's a cruel summer, killing me slow"
 
 /** Where the preview freezes the karaoke sweep, so both colours are visible. */
 private const val PREVIEW_SUNG_FRACTION = 0.55f
