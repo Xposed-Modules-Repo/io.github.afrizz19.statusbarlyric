@@ -33,14 +33,17 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Decode signing keystore (if configured in repository secrets)
-        if: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release-keystore.jks"
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "SIGNING_KEYSTORE_BASE64 not set; release APK will use debug signing."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$RUNNER_TEMP/release-keystore.jks"
           {
             echo "androidStoreFile=$RUNNER_TEMP/release-keystore.jks"
             echo "androidStorePassword=$STORE_PASSWORD"
