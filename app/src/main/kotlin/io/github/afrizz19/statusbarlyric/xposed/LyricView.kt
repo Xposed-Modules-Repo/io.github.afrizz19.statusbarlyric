@@ -71,9 +71,11 @@ class LyricView(context: Context) : TextView(context) {
     private var wordCharOffsetFor: String? = null
     private var wordDimColor = 0
     private var smoothRunnable: Runnable? = null
-    private var smoothAnchorMs = 0L
-    private var smoothStartMs = 0L
+    private var smoothAnchorUptimeMs = 0L
+    private var smoothAnchorPosMs = 0L
     private var smoothEndMs = 0L
+    private var smoothSpeed = 1f
+    private var smoothLastDrawnPx = -1f
     private var smoothWords: List<io.github.afrizz19.statusbarlyric.api.TimedWord>? = null
 
     /**
@@ -87,6 +89,7 @@ class LyricView(context: Context) : TextView(context) {
      * @param smooth interpolate between ticks instead of stepping.
      * @param words the per-word timing for smooth interpolation.
      * @param positionMs current playback position, for smooth interpolation.
+     * @param playbackSpeed current playback rate (1f = normal speed).
      */
     fun setWordProgress(
         offset: Float,
@@ -96,34 +99,34 @@ class LyricView(context: Context) : TextView(context) {
         smooth: Boolean,
         words: List<io.github.afrizz19.statusbarlyric.api.TimedWord>?,
         positionMs: Long,
+        playbackSpeed: Float = 1f,
     ) {
+        val changed = wordCharOffset != offset ||
+            wordCharOffsetFor != forText ||
+            wordDimColor != unsungColor ||
+            sungColor != currentTextColor
+
         wordCharOffset = offset
         wordCharOffsetFor = forText
         wordDimColor = unsungColor
 
-        // Only arm the smooth loop when the setting is on and we have word data.
-        if (smooth && !words.isNullOrEmpty()) {
+        // Only arm the smooth loop when the setting is on, we have word data, and
+        // the line has not finished singing yet.
+        val lineEndMs = words?.lastOrNull()?.endMs ?: 0L
+        if (smooth && !words.isNullOrEmpty() && positionMs < lineEndMs) {
             smoothWords = words
-            smoothAnchorMs = positionMs
-            smoothStartMs = 0L
-            smoothEndMs = 0L
-            // Find which word the offset lands in, set the loop window to that word's [start, end].
-            var acc = 0
-            for (w in words) {
-                if (offset >= acc && offset < acc + w.word.length) {
-                    smoothStartMs = w.startMs
-                    smoothEndMs = w.endMs
-                    break
-                }
-                acc += w.word.length
-            }
+            smoothAnchorUptimeMs = android.os.SystemClock.uptimeMillis()
+            smoothAnchorPosMs = positionMs
+            smoothEndMs = lineEndMs
+            smoothSpeed = if (playbackSpeed > 0f) playbackSpeed else 1f
+            smoothLastDrawnPx = layout?.let { totalPaddingLeft + charOffsetToPx(offset, it) } ?: -1f
             armSmoothLoop()
         } else {
             disarmSmoothLoop()
         }
 
         setLyricColor(sungColor)
-        invalidate()
+        if (changed) invalidate()
     }
 
     /** Clears the karaoke state — lines in line mode, or when playback stops. */
@@ -151,51 +154,69 @@ class LyricView(context: Context) : TextView(context) {
             }
 
             private fun step() {
-                // Stop when detached, invisible, or the window elapsed.
+                // Stop when detached, invisible, or without word data.
                 if (!isAttachedToWindow || visibility != VISIBLE) {
                     disarmSmoothLoop()
                     return
                 }
+                val words = smoothWords
+                if (words.isNullOrEmpty()) {
+                    disarmSmoothLoop()
+                    return
+                }
                 val now = android.os.SystemClock.uptimeMillis()
-                val elapsed = now - smoothAnchorMs
-                val pos = smoothStartMs + elapsed
-                if (pos > smoothEndMs) {
+                val elapsed = now - smoothAnchorUptimeMs
+                if (elapsed > SMOOTH_MAX_FREE_RUN_MS) {
                     disarmSmoothLoop()
                     return
                 }
+                val pos = io.github.afrizz19.statusbarlyric.sync.WordProgressResolver.interpolatePositionMs(
+                    anchorPosMs = smoothAnchorPosMs,
+                    elapsedMs = elapsed,
+                    speed = smoothSpeed,
+                    maxPosMs = smoothEndMs,
+                )
 
-                val words = smoothWords ?: emptyList()
                 val newOffset = io.github.afrizz19.statusbarlyric.sync.WordProgressResolver.charOffsetAt(words, pos)
-                val layout = layout
-                if (layout == null) {
+                val activeLayout = layout
+                if (activeLayout == null) {
+                    postOnAnimation(this)
+                    return
+                }
+                val newPx = totalPaddingLeft + charOffsetToPx(newOffset, activeLayout)
+
+                // Redraw once the sweep moved at least half a pixel (or reached the line end);
+                // keep the loop alive across slow notes and inter-word gaps.
+                if (smoothLastDrawnPx < 0f ||
+                    kotlin.math.abs(newPx - smoothLastDrawnPx) >= 0.5f ||
+                    pos >= smoothEndMs
+                ) {
+                    smoothLastDrawnPx = newPx
+                    if (newOffset != wordCharOffset) {
+                        wordCharOffset = newOffset
+                        // postInvalidateOnAnimation bypasses the overridden invalidate(), which is
+                        // exactly what we want — inDraw would not catch it and the frame would schedule
+                        // forever. Never call this from onDraw.
+                        postInvalidateOnAnimation()
+                    }
+                }
+
+                if (pos >= smoothEndMs) {
                     disarmSmoothLoop()
                     return
                 }
-                val prevPx = totalPaddingLeft + charOffsetToPx(wordCharOffset, layout)
-                val newPx = totalPaddingLeft + charOffsetToPx(newOffset, layout)
-
-                // Stop the loop if the boundary moved less than 1 px (a held note, or finished).
-                if (kotlin.math.abs(newPx - prevPx) < 1f) {
-                    disarmSmoothLoop()
-                    return
-                }
-
-                wordCharOffset = newOffset
-                // postInvalidateOnAnimation bypasses the overridden invalidate(), which is
-                // exactly what we want — inDraw would not catch it and the frame would schedule
-                // forever. Never call this from onDraw.
-                postInvalidateOnAnimation()
-                post(this)
+                postOnAnimation(this)
             }
         }
         smoothRunnable = r
-        post(r)
+        postOnAnimation(r)
     }
 
     private fun disarmSmoothLoop() {
         smoothRunnable?.let { removeCallbacks(it) }
         smoothRunnable = null
         smoothWords = null
+        smoothLastDrawnPx = -1f
     }
 
     /**
@@ -732,6 +753,7 @@ class LyricView(context: Context) : TextView(context) {
 
     /** Fades the lyric out, then hides it and runs [onHidden] (used to restore the clock). */
     fun hideLyric(onHidden: () -> Unit) {
+        disarmSmoothLoop()
         if (visibility != VISIBLE) {
             currentLyric = null
             stopMarquee()
@@ -1001,6 +1023,7 @@ class LyricView(context: Context) : TextView(context) {
         private const val LINE_SPACING_MULT = 0.92f
         private const val FADE_MS = 160L
         private const val SHIFT_DP = 5f
+        private const val SMOOTH_MAX_FREE_RUN_MS = 400L
         private const val MARQUEE_INITIAL_DELAY_MS = 500L
         private const val MARQUEE_LOOP_DELAY_MS = 600L
         private const val MARQUEE_DP_PER_SEC = 40f

@@ -386,7 +386,11 @@ private fun SyncSetting(style: LyricPrefs.Style, onChange: (LyricPrefs.Style) ->
             )
             Slider(
                 value = style.syncOffsetMs.toFloat(),
-                onValueChange = { onChange(style.copy(syncOffsetMs = (it / 50f).toInt() * 50)) },
+                onValueChange = {
+                    val snapped = ((it / 50f).roundToInt() * 50)
+                        .coerceIn(LyricPrefs.SYNC_OFFSET_MIN, LyricPrefs.SYNC_OFFSET_MAX)
+                    onChange(style.copy(syncOffsetMs = snapped))
+                },
                 valueRange = LyricPrefs.SYNC_OFFSET_MIN.toFloat()..LyricPrefs.SYNC_OFFSET_MAX.toFloat(),
                 steps = 59,
             )
@@ -437,13 +441,13 @@ private fun ShadowSetting(style: LyricPrefs.Style, onChange: (LyricPrefs.Style) 
                 ColorPicker(style.shadowColor, alphaAware = true) {
                     onChange(style.copy(shadowColor = it))
                 }
-                DpSlider("Blur", style.shadowRadiusDp, 0f, 8f, 16) {
+                DpSlider("Blur", style.shadowRadiusDp, 0f, 8f, 15) {
                     onChange(style.copy(shadowRadiusDp = it))
                 }
-                DpSlider("Offset X", style.shadowDxDp, -4f, 4f, 16) {
+                DpSlider("Offset X", style.shadowDxDp, -4f, 4f, 15) {
                     onChange(style.copy(shadowDxDp = it))
                 }
-                DpSlider("Offset Y", style.shadowDyDp, -4f, 4f, 16) {
+                DpSlider("Offset Y", style.shadowDyDp, -4f, 4f, 15) {
                     onChange(style.copy(shadowDyDp = it))
                 }
             }
@@ -545,10 +549,14 @@ private fun ColorPicker(
     var hex by remember(selected) {
         mutableStateOf(if (selected == sentinel) "" else LyricPrefs.toHex(selected))
     }
-    var invalid by remember { mutableStateOf(false) }
+    var invalid by remember(selected) { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Swatches(selected) { onPick(it) }
+        Swatches(selected) { color ->
+            hex = LyricPrefs.toHex(color)
+            invalid = false
+            onPick(color)
+        }
         OutlinedTextField(
             value = hex,
             onValueChange = { input ->

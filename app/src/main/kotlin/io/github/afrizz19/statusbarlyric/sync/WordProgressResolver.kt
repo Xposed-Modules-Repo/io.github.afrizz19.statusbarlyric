@@ -60,4 +60,20 @@ object WordProgressResolver {
         val frac = (positionMs - word.startMs).toFloat() / span
         return c0 + frac * (c1 - c0)
     }
+
+    /**
+     * Extrapolates playback position from [anchorPosMs] after [elapsedMs] of wall-clock
+     * time at [speed], clamped to [maxPosMs].
+     */
+    fun interpolatePositionMs(
+        anchorPosMs: Long,
+        elapsedMs: Long,
+        speed: Float = 1f,
+        maxPosMs: Long = Long.MAX_VALUE,
+    ): Long {
+        val dt = elapsedMs.coerceAtLeast(0L)
+        val rate = if (speed > 0f) speed else 1f
+        val pos = anchorPosMs + (dt * rate).toLong()
+        return pos.coerceAtMost(maxPosMs)
+    }
 }
