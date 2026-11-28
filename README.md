@@ -44,7 +44,7 @@ Pull requests are welcome too. ⭐ Star the repo if you like it, it helps other 
 | 🎤 **Synced lyrics**                             | The active line replaces the clock while it's showing           |
 | 🎼 **Line or karaoke mode**                      | Highlight each word as it's sung, with an optional smooth sweep |
 | 🎧 **Spotify, YouTube Music, YT Music ReVanced** | Reads the media session directly                                |
-| 📐 **Two-row layout**                            | Long lines split evenly, at the clock's own text size           |
+| 📐 **Two-row or marquee layout**                 | Split long lines evenly or scroll horizontally, with custom max width |
 | 🎞 **Animated transitions**                      | Lines fade out upward and back in from below                    |
 | 🎨 **Fully styleable**                           | Colour, shadow and outline with a live preview                  |
 | ⏱ **Sync offset**                                | ±1500 ms to compensate for Bluetooth latency                    |
@@ -108,8 +108,8 @@ Everything runs **inside the SystemUI process**. SystemUI already holds `MEDIA_C
 - **Line / per-word (karaoke) mode.** In word mode the sung part is drawn in the lyric colour and the rest is dimmed. `WordProgressResolver` turns the playback position into a fractional character offset that clips the highlight. Tracks with only line timing fall back to a plain line.
 - **Bilingual lyrics.** `TranslationFilter` drops interleaved Chinese translation lines that some sources return, so the lyric doesn't flicker between lines.
 - **Animated transitions.** Each new line fades out upward, swaps, and fades back in from below (160 ms).
-- **Two rows on overflow.** Lines that don't fit are split at the word boundary that makes the rows most even, at the clock's own text size. It only shrinks if two full-size rows wouldn't fit. If even two rows don't fit, the second row ellipsizes.
-- Width is capped at **62 %** of the screen so status bar icons are never pushed off.
+- **Two rows or marquee on overflow.** By default, lines that don't fit are split at the word boundary that makes the rows most even, at the clock's own text size (shrinking only if two full-size rows wouldn't fit, and ellipsizing if even two rows overflow). With **Marquee long lines** enabled, overflowing lines stay single-row and scroll smoothly to the left instead.
+- Max width defaults to **62 %** of the screen (configurable from **20 %** to **80 %** to avoid Dynamic Islands or punch-holes) so status bar icons are never pushed off.
 
 </details>
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.text.TextPaint
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -16,10 +17,11 @@ import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
 /**
  * The status bar lyric view.
  *
- * Two behaviours the plain TextView didn't give us:
- *  - **Two rows on overflow.** A line that doesn't fit on one row is re-laid out as
- *    two rows at a reduced text size (clamped so both rows still fit the status bar
- *    height). Short lines stay single-row at full size.
+ * Behaviours the plain TextView didn't give us:
+ *  - **Two rows or marquee on overflow.** Depending on settings, a line that doesn't
+ *    fit on one row either wraps onto two rows at a reduced text size (clamped so both
+ *    rows still fit the status bar height) or scrolls smoothly to the left. Short lines
+ *    stay single-row at full size.
  *  - **Animated transitions.** Lines cross-fade with a small vertical slide instead
  *    of snapping, so the status bar doesn't flicker on every line change.
  */
@@ -31,10 +33,25 @@ class LyricView(context: Context) : TextView(context) {
     private var anim: ViewPropertyAnimator? = null
     private var currentLyric: String? = null
 
-    /** Width the parent last offered us; the 1-row/2-row choice is made against this. */
+    /** Scratch paint for measuring without mutating [TextView.getPaint] behind its back. */
+    private val measurePaint = TextPaint()
+
+    /** Width the parent last offered us; the 1-row/2-row/marquee choice is made against this. */
     private var knownWidth = 0
     /** Width the current layout decision was made with, so we can redo it if it changes. */
     private var decidedWidth = -1
+
+    // Layout mode preferences mirrored from LyricPrefs.Style.
+    private var configuredMaxWidthPercent = LyricPrefs.DEF_MAX_WIDTH_PERCENT
+    private var marqueeEnabled = false
+    private var horizScrolling = false
+
+    // Marquee animation state (used only when marqueeEnabled && text overflows 1 row).
+    private var marqueeActive = false
+    private var marqueeScrollPx = 0f
+    private var marqueeStartAtMs = 0L
+    private var marqueeLastFrameMs = 0L
+    private var marqueeRunnable: Runnable? = null
 
     // Painted style, in px, mirrored from the prefs so we can skip no-op updates.
     private var outlineOn = false
@@ -240,9 +257,14 @@ class LyricView(context: Context) : TextView(context) {
         // horizontal scrolling, which then sticks and blocks wrapping.
         setSingleLine(false)
         maxLines = 1
+        setHorizontallyScrolling(false)
+        horizScrolling = false
 
-        // Cap the width so the lyric can never push the status bar icons off-screen.
-        maxWidth = (clock.resources.displayMetrics.widthPixels * MAX_WIDTH_FRACTION).toInt()
+        // Cap the width so the lyric doesn't push status bar icons off-screen or collide with a Dynamic Island.
+        maxWidth = LyricPrefs.maxWidthPx(
+            clock.resources.displayMetrics.widthPixels,
+            configuredMaxWidthPercent,
+        )
 
         layoutParams = ViewGroup.MarginLayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -293,8 +315,8 @@ class LyricView(context: Context) : TextView(context) {
     }
 
     /**
-     * Applies the configured shadow/outline. Cheap to call repeatedly — it returns
-     * early unless something actually changed.
+     * Applies the configured layout, shadow, and outline. Cheap to call repeatedly — it
+     * skips setters unless something actually changed.
      */
     fun applyStyle(style: LyricPrefs.Style, resolvedColor: Int) {
         setLyricColor(resolvedColor)
@@ -302,6 +324,7 @@ class LyricView(context: Context) : TextView(context) {
         val density = resources.displayMetrics.density
         val newOutlineOn = style.outlineOn && style.outlineWidthDp > 0f
         val newOutlineWidth = style.outlineWidthDp * density
+        var paddingChanged = false
 
         if (newOutlineOn != outlineOn ||
             newOutlineWidth != outlineWidthPx ||
@@ -315,6 +338,7 @@ class LyricView(context: Context) : TextView(context) {
             if (pad != outlinePadding) {
                 outlinePadding = pad
                 setPadding(pad, 0, pad, 0)
+                paddingChanged = true
             }
             invalidate()
         }
@@ -330,6 +354,21 @@ class LyricView(context: Context) : TextView(context) {
             shadowDyPx = dy
             shadowColorArgb = style.shadowColor
             applyShadowLayer()
+        }
+
+        val clampedPercent = LyricPrefs.clampMaxWidthPercent(style.maxWidthPercent)
+        val targetMaxWidth = LyricPrefs.maxWidthPx(resources.displayMetrics.widthPixels, clampedPercent)
+        val widthChanged = targetMaxWidth != maxWidth || clampedPercent != configuredMaxWidthPercent
+        val marqueeChanged = style.marquee != marqueeEnabled
+        if (widthChanged || marqueeChanged || paddingChanged) {
+            if (widthChanged) {
+                configuredMaxWidthPercent = clampedPercent
+                maxWidth = targetMaxWidth
+                knownWidth = 0
+            }
+            marqueeEnabled = style.marquee
+            decidedWidth = -1
+            currentLyric?.let { layOutFor(it, availableWidth()) }
         }
     }
 
@@ -355,6 +394,14 @@ class LyricView(context: Context) : TextView(context) {
         // "This line is under karaoke control" is a separate question from "any of it has
         // been sung yet": at offset 0 the line must still draw fully dim, not fully lit.
         val karaoke = wordCharOffsetFor != null
+
+        if (marqueeActive) {
+            val activeLayout = layout
+            if (activeLayout != null && activeLayout.lineCount > 0) {
+                drawMarquee(canvas, activeLayout, karaoke)
+                return
+            }
+        }
 
         if (!outlineOn && !karaoke) {
             super.onDraw(canvas)
@@ -408,8 +455,175 @@ class LyricView(context: Context) : TextView(context) {
                 if (hasShadow) applyShadowLayer()
             }
         } finally {
+            paint.style = Paint.Style.FILL
+            paint.strokeWidth = 0f
+            if (currentTextColor != fillColor) setTextColor(fillColor)
+            if (hasShadow) applyShadowLayer()
             inDraw = false
         }
+    }
+
+    private fun drawMarquee(canvas: Canvas, layout: android.text.Layout, karaoke: Boolean) {
+        val fillColor = currentTextColor
+        val hasShadow = shadowRadiusPx > 0f || shadowDxPx != 0f || shadowDyPx != 0f
+        val lineLeft = layout.getLineLeft(0)
+        val lineRight = layout.getLineRight(0)
+        val lineSpan = (lineRight - lineLeft).coerceAtLeast(layout.getLineWidth(0))
+        val contentW = (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
+        val gapPx = resources.displayMetrics.density * MARQUEE_GAP_DP
+        val loopSpan = lineSpan + gapPx
+        val rtl = layout.getParagraphDirection(0) == android.text.Layout.DIR_RIGHT_TO_LEFT
+        val voffset = verticalTextOffset(layout).toFloat()
+        val leftPad = totalPaddingLeft.toFloat()
+
+        val primaryDrawX = if (rtl) {
+            leftPad + contentW - lineRight + marqueeScrollPx
+        } else {
+            leftPad - lineLeft - marqueeScrollPx
+        }
+        val ghostDrawX = if (rtl) {
+            primaryDrawX - loopSpan
+        } else {
+            primaryDrawX + loopSpan
+        }
+        val strokePad = if (outlineOn) outlineWidthPx else 0f
+        val primaryVisible = primaryDrawX + lineRight + strokePad > 0f &&
+            primaryDrawX + lineLeft - strokePad < width
+        val ghostVisible = ghostDrawX + lineRight + strokePad > 0f &&
+            ghostDrawX + lineLeft - strokePad < width
+
+        val clipSave = canvas.save()
+        canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
+        inDraw = true
+        try {
+            if (outlineOn && outlineWidthPx > 0f) {
+                if (hasShadow) setShadowLayer(0f, 0f, 0f, 0)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = outlineWidthPx * 2f
+                paint.strokeJoin = Paint.Join.ROUND
+                paint.strokeMiter = 10f
+                paint.color = outlineColor
+                if (primaryVisible) drawLayoutAt(canvas, layout, primaryDrawX, voffset)
+                if (ghostVisible) drawLayoutAt(canvas, layout, ghostDrawX, voffset)
+            }
+
+            paint.style = Paint.Style.FILL
+            paint.strokeWidth = 0f
+            paint.color = if (karaoke) wordDimColor else fillColor
+            if (hasShadow) applyShadowLayer()
+            if (primaryVisible) drawLayoutAt(canvas, layout, primaryDrawX, voffset)
+            if (ghostVisible) drawLayoutAt(canvas, layout, ghostDrawX, voffset)
+
+            if (karaoke && wordCharOffset > 0f && rendersStashedLine()) {
+                if (hasShadow) setShadowLayer(0f, 0f, 0f, 0)
+                paint.color = fillColor
+                val sungSave = canvas.saveCount
+                try {
+                    val limit = laidOutLength(layout)
+                    if (limit > 0) {
+                        val boundary = wordCharOffset.coerceIn(0f, limit.toFloat())
+                        val sungX = charOffsetToPx(boundary, layout)
+                        if (primaryVisible) {
+                            drawSungMarqueeCopy(
+                                canvas, layout, primaryDrawX, voffset,
+                                lineLeft, lineRight, sungX, rtl,
+                            )
+                        }
+                        if (ghostVisible) {
+                            drawSungMarqueeCopy(
+                                canvas, layout, ghostDrawX, voffset,
+                                lineLeft, lineRight, sungX, rtl,
+                            )
+                        }
+                    }
+                } catch (t: Throwable) {
+                    canvas.restoreToCount(sungSave)
+                    logSweepFailure(t)
+                }
+            }
+        } finally {
+            paint.style = Paint.Style.FILL
+            paint.strokeWidth = 0f
+            paint.color = fillColor
+            if (hasShadow) applyShadowLayer()
+            inDraw = false
+            canvas.restoreToCount(clipSave)
+        }
+    }
+
+    private fun drawLayoutAt(canvas: Canvas, layout: android.text.Layout, drawX: Float, drawY: Float) {
+        canvas.save()
+        canvas.translate(drawX, drawY)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
+    private fun drawSungMarqueeCopy(
+        canvas: Canvas,
+        layout: android.text.Layout,
+        drawX: Float,
+        drawY: Float,
+        lineLeft: Float,
+        lineRight: Float,
+        sungX: Float,
+        rtl: Boolean,
+    ) {
+        val clipLeft = drawX + if (rtl) sungX else lineLeft
+        val clipRight = drawX + if (rtl) lineRight else sungX
+        if (clipRight <= clipLeft) return
+        canvas.save()
+        canvas.clipRect(clipLeft, 0f, clipRight, height.toFloat())
+        canvas.translate(drawX, drawY)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
+    override fun getLeftFadingEdgeStrength(): Float {
+        if (!marqueeActive) return 0f
+        val layout = layout ?: return 0f
+        if (layout.lineCount <= 0) return 0f
+        val lineSpan = (layout.getLineRight(0) - layout.getLineLeft(0))
+            .coerceAtLeast(layout.getLineWidth(0))
+        val contentW = (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
+        if (lineSpan <= contentW) return 0f
+        val gapPx = resources.displayMetrics.density * MARQUEE_GAP_DP
+        val loopSpan = lineSpan + gapPx
+        val rtl = layout.getParagraphDirection(0) == android.text.Layout.DIR_RIGHT_TO_LEFT
+        val fadeLen = horizontalFadingEdgeLength.toFloat().coerceAtLeast(1f)
+        val leftOverflow = if (rtl) {
+            val primaryStart = contentW - lineSpan + marqueeScrollPx
+            val ghostStart = primaryStart - loopSpan
+            maxOf(
+                -primaryStart,
+                if (ghostStart < 0f && ghostStart + lineSpan > 0f) -ghostStart else 0f,
+            )
+        } else {
+            if (marqueeScrollPx < lineSpan) minOf(marqueeScrollPx, lineSpan - marqueeScrollPx) else 0f
+        }
+        return (leftOverflow / fadeLen).coerceIn(0f, 1f)
+    }
+
+    override fun getRightFadingEdgeStrength(): Float {
+        if (!marqueeActive) return 0f
+        val layout = layout ?: return 0f
+        if (layout.lineCount <= 0) return 0f
+        val lineSpan = (layout.getLineRight(0) - layout.getLineLeft(0))
+            .coerceAtLeast(layout.getLineWidth(0))
+        val contentW = (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
+        if (lineSpan <= contentW) return 0f
+        val gapPx = resources.displayMetrics.density * MARQUEE_GAP_DP
+        val loopSpan = lineSpan + gapPx
+        val rtl = layout.getParagraphDirection(0) == android.text.Layout.DIR_RIGHT_TO_LEFT
+        val fadeLen = horizontalFadingEdgeLength.toFloat().coerceAtLeast(1f)
+        val rightOverflow = if (rtl) {
+            if (marqueeScrollPx < lineSpan) minOf(marqueeScrollPx, lineSpan - marqueeScrollPx) else 0f
+        } else {
+            val primaryTail = lineSpan - marqueeScrollPx - contentW
+            val ghostStart = loopSpan - marqueeScrollPx
+            val ghostTail = if (ghostStart < contentW) ghostStart + lineSpan - contentW else 0f
+            maxOf(primaryTail, ghostTail)
+        }
+        return (rightOverflow / fadeLen).coerceIn(0f, 1f)
     }
 
     /**
@@ -520,6 +734,7 @@ class LyricView(context: Context) : TextView(context) {
     fun hideLyric(onHidden: () -> Unit) {
         if (visibility != VISIBLE) {
             currentLyric = null
+            stopMarquee()
             onHidden()
             return
         }
@@ -531,10 +746,22 @@ class LyricView(context: Context) : TextView(context) {
             .withEndAction {
                 visibility = GONE
                 text = ""
+                stopMarquee()
                 onHidden()
                 decidedWidth = -1
             }
             .apply { start() }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (marqueeActive && visibility == VISIBLE) armMarqueeLoop()
+    }
+
+    override fun onDetachedFromWindow() {
+        disarmSmoothLoop()
+        disarmMarqueeLoop()
+        super.onDetachedFromWindow()
     }
 
     private fun applyText(text: String) {
@@ -572,42 +799,167 @@ class LyricView(context: Context) : TextView(context) {
         post { if (currentLyric == text) layOutFor(text, availableWidth()) }
     }
 
-    /** Picks a one- or two-row layout for [text] within [avail] px and applies it. */
+    /** Picks a one-row, marquee, or two-row layout for [text] within [avail] px and applies it. */
     private fun layOutFor(text: String, avail: Int) {
         decidedWidth = avail
         val content = (avail - paddingLeft - paddingRight).coerceAtLeast(1)
 
-        paint.textSize = baseTextSizePx
-        val fitsOneRow = paint.measureText(text) <= content
+        measurePaint.set(paint)
+        measurePaint.textSize = baseTextSizePx
+        val fitsOneRow = measurePaint.measureText(text) <= content
 
         val wantSize: Float
         val wantLines: Int
+        val wantHorizScroll: Boolean
+        val wantEllipsize: TextUtils.TruncateAt?
         val rendered: String
+        val wantMarqueeActive: Boolean
 
         if (fitsOneRow) {
             wantSize = baseTextSizePx
             wantLines = 1
+            wantHorizScroll = false
+            wantEllipsize = TextUtils.TruncateAt.END
             rendered = text
+            wantMarqueeActive = false
+        } else if (marqueeEnabled) {
+            wantSize = baseTextSizePx
+            wantLines = 1
+            wantHorizScroll = true
+            wantEllipsize = null
+            rendered = text
+            wantMarqueeActive = true
         } else {
             wantSize = twoRowTextSize()
             wantLines = 2
+            wantHorizScroll = false
+            wantEllipsize = TextUtils.TruncateAt.END
             // Break it ourselves: at the smaller size the line would often fit on a
             // single row again, and letting TextView wrap leaves a lopsided second row.
-            paint.textSize = wantSize
+            measurePaint.textSize = wantSize
             rendered = balancedSplit(text, content) ?: text
+            wantMarqueeActive = false
         }
 
         // Only touch the properties that actually change — each setter requests a
         // layout, and we are called from a layout pass' tail.
         if (textSize != wantSize) setTextSize(TypedValue.COMPLEX_UNIT_PX, wantSize)
         if (maxLines != wantLines) maxLines = wantLines
-        if (this.text?.toString() != rendered) setText(rendered)
+        if (ellipsize != wantEllipsize) ellipsize = wantEllipsize
+        if (horizScrolling != wantHorizScroll) {
+            horizScrolling = wantHorizScroll
+            setHorizontallyScrolling(wantHorizScroll)
+        }
+        val textChanged = this.text?.toString() != rendered
+        if (textChanged) setText(rendered)
+
+        if (wantMarqueeActive) {
+            if (!isHorizontalFadingEdgeEnabled) isHorizontalFadingEdgeEnabled = true
+            val fadeLen = (resources.displayMetrics.density * MARQUEE_FADE_DP)
+                .toInt()
+                .coerceAtMost(content / 4)
+            if (horizontalFadingEdgeLength != fadeLen) setFadingEdgeLength(fadeLen)
+
+            val wasActive = marqueeActive
+            marqueeActive = true
+            if (!wasActive || textChanged) {
+                resetMarqueeScroll()
+            }
+            armMarqueeLoop()
+        } else {
+            stopMarquee()
+        }
+    }
+
+    private fun resetMarqueeScroll() {
+        disarmMarqueeLoop()
+        marqueeScrollPx = 0f
+        marqueeLastFrameMs = 0L
+        marqueeStartAtMs = android.os.SystemClock.uptimeMillis() + MARQUEE_INITIAL_DELAY_MS
+    }
+
+    private fun stopMarquee() {
+        val wasActive = marqueeActive || isHorizontalFadingEdgeEnabled || marqueeScrollPx != 0f
+        marqueeActive = false
+        marqueeScrollPx = 0f
+        marqueeLastFrameMs = 0L
+        disarmMarqueeLoop()
+        if (isHorizontalFadingEdgeEnabled) isHorizontalFadingEdgeEnabled = false
+        if (wasActive) invalidate()
+    }
+
+    private fun armMarqueeLoop() {
+        if (marqueeRunnable != null) return
+        val r = object : Runnable {
+            override fun run() {
+                try {
+                    stepMarquee()
+                } catch (t: Throwable) {
+                    disarmMarqueeLoop()
+                    logSweepFailure(t)
+                }
+            }
+
+            private fun stepMarquee() {
+                if (!isAttachedToWindow || visibility != VISIBLE || !marqueeActive) {
+                    disarmMarqueeLoop()
+                    return
+                }
+                val activeLayout = layout
+                if (activeLayout == null || activeLayout.lineCount <= 0) {
+                    postOnAnimation(this)
+                    return
+                }
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now < marqueeStartAtMs) {
+                    marqueeLastFrameMs = 0L
+                    postDelayed(this, (marqueeStartAtMs - now).coerceAtLeast(16L))
+                    return
+                }
+                val contentW = (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
+                val lineSpan = (activeLayout.getLineRight(0) - activeLayout.getLineLeft(0))
+                    .coerceAtLeast(activeLayout.getLineWidth(0))
+                if (lineSpan <= contentW) {
+                    stopMarquee()
+                    return
+                }
+
+                val prev = if (marqueeLastFrameMs > 0L) marqueeLastFrameMs else now
+                val dtSec = ((now - prev).coerceIn(0L, 100L)) / 1000f
+                marqueeLastFrameMs = now
+
+                val speedPxPerSec = resources.displayMetrics.density * MARQUEE_DP_PER_SEC
+                val gapPx = resources.displayMetrics.density * MARQUEE_GAP_DP
+                val loopSpan = lineSpan + gapPx
+
+                marqueeScrollPx += speedPxPerSec * dtSec
+                if (marqueeScrollPx >= loopSpan) {
+                    marqueeScrollPx = 0f
+                    marqueeLastFrameMs = 0L
+                    marqueeStartAtMs = now + MARQUEE_LOOP_DELAY_MS
+                    invalidate()
+                    postDelayed(this, MARQUEE_LOOP_DELAY_MS)
+                    return
+                }
+
+                invalidate()
+                postOnAnimation(this)
+            }
+        }
+        marqueeRunnable = r
+        val delay = (marqueeStartAtMs - android.os.SystemClock.uptimeMillis()).coerceAtLeast(0L)
+        if (delay > 0L) postDelayed(r, delay) else postOnAnimation(r)
+    }
+
+    private fun disarmMarqueeLoop() {
+        marqueeRunnable?.let { removeCallbacks(it) }
+        marqueeRunnable = null
     }
 
     /**
      * Splits [text] at the word boundary that makes the two rows most even, or returns
      * null if no split keeps both rows inside [content] px (then plain wrapping wins).
-     * [paint] must already be set to the target text size.
+     * [measurePaint] must already be set to the target text size.
      */
     private fun balancedSplit(text: String, content: Int): String? {
         var bestAt = -1
@@ -615,8 +967,8 @@ class LyricView(context: Context) : TextView(context) {
 
         var i = text.indexOf(' ')
         while (i > 0) {
-            val left = paint.measureText(text, 0, i)
-            val right = paint.measureText(text, i + 1, text.length)
+            val left = measurePaint.measureText(text, 0, i)
+            val right = measurePaint.measureText(text, i + 1, text.length)
             val widest = maxOf(left, right)
             if (widest < bestWidest) {
                 bestWidest = widest
@@ -643,13 +995,17 @@ class LyricView(context: Context) : TextView(context) {
     companion object {
         const val TAG_LYRIC = "statusbar_lyric_16"
 
-        private const val MAX_WIDTH_FRACTION = 0.62f
         private const val START_MARGIN_DP = 4
         /** Only used before the view has a height to measure against. */
         private const val FALLBACK_SCALE = 0.65f
         private const val LINE_SPACING_MULT = 0.92f
         private const val FADE_MS = 160L
         private const val SHIFT_DP = 5f
+        private const val MARQUEE_INITIAL_DELAY_MS = 500L
+        private const val MARQUEE_LOOP_DELAY_MS = 600L
+        private const val MARQUEE_DP_PER_SEC = 40f
+        private const val MARQUEE_GAP_DP = 32f
+        private const val MARQUEE_FADE_DP = 10f
         private val EASING = AccelerateDecelerateInterpolator()
 
         fun create(clock: TextView): LyricView =

@@ -64,6 +64,10 @@ object HookPrefs {
             wordDimColor = prefs.getInt(LyricPrefs.KEY_WORD_DIM_COLOR, LyricPrefs.DERIVE_DIM),
             wordDimAlpha = prefs.getFloat(LyricPrefs.KEY_WORD_DIM_ALPHA, LyricPrefs.DEF_WORD_DIM_ALPHA),
             wordSmooth = prefs.getBoolean(LyricPrefs.KEY_WORD_SMOOTH, false),
+            maxWidthPercent = LyricPrefs.clampMaxWidthPercent(
+                prefs.getInt(LyricPrefs.KEY_MAX_WIDTH_PERCENT, LyricPrefs.DEF_MAX_WIDTH_PERCENT)
+            ),
+            marquee = prefs.getBoolean(LyricPrefs.KEY_MARQUEE, false),
         )
     }
 

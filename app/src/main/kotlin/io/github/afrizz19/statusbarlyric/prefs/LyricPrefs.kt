@@ -40,6 +40,12 @@ object LyricPrefs {
     /** Interpolate the highlight between ticks instead of stepping at the tick rate. */
     const val KEY_WORD_SMOOTH = "word_smooth"
 
+    /** Maximum width of the lyric view as a percentage of screen width. */
+    const val KEY_MAX_WIDTH_PERCENT = "max_width_percent"
+
+    /** Scroll overflowing lines horizontally instead of wrapping onto two rows. */
+    const val KEY_MARQUEE = "marquee_on"
+
     /** Sentinel: use whatever colour the status bar clock currently has. */
     const val FOLLOW_CLOCK = 0
 
@@ -60,10 +66,15 @@ object LyricPrefs {
     const val DEF_OUTLINE_WIDTH = 1f
     const val DEF_SYNC_OFFSET = 0
     const val DEF_WORD_DIM_ALPHA = 0.45f
+    const val DEF_MAX_WIDTH_PERCENT = 62
 
     /** Range offered by the offset slider, in ms. */
     const val SYNC_OFFSET_MIN = -1500
     const val SYNC_OFFSET_MAX = 1500
+
+    /** Range offered by the max-width slider, as % of screen width. */
+    const val MAX_WIDTH_PERCENT_MIN = 20
+    const val MAX_WIDTH_PERCENT_MAX = 80
 
     /** Swatches offered in the config UI. */
     val PRESETS = listOf(
@@ -133,6 +144,8 @@ object LyricPrefs {
         val wordDimColor: Int,
         val wordDimAlpha: Float,
         val wordSmooth: Boolean,
+        val maxWidthPercent: Int = DEF_MAX_WIDTH_PERCENT,
+        val marquee: Boolean = false,
     ) {
         companion object {
             val DEFAULT = Style(
@@ -150,9 +163,17 @@ object LyricPrefs {
                 wordDimColor = DERIVE_DIM,
                 wordDimAlpha = DEF_WORD_DIM_ALPHA,
                 wordSmooth = false,
+                maxWidthPercent = DEF_MAX_WIDTH_PERCENT,
+                marquee = false,
             )
         }
     }
+
+    fun clampMaxWidthPercent(percent: Int): Int =
+        percent.coerceIn(MAX_WIDTH_PERCENT_MIN, MAX_WIDTH_PERCENT_MAX)
+
+    fun maxWidthPx(screenWidthPx: Int, maxWidthPercent: Int): Int =
+        (screenWidthPx * (clampMaxWidthPercent(maxWidthPercent) / 100f)).toInt().coerceAtLeast(1)
 
     /**
      * Resolves the unsung colour for a given sung colour: the explicit setting when there
@@ -180,6 +201,10 @@ object LyricPrefs {
         wordDimColor = prefs.getInt(KEY_WORD_DIM_COLOR, DERIVE_DIM),
         wordDimAlpha = prefs.getFloat(KEY_WORD_DIM_ALPHA, DEF_WORD_DIM_ALPHA),
         wordSmooth = prefs.getBoolean(KEY_WORD_SMOOTH, false),
+        maxWidthPercent = clampMaxWidthPercent(
+            prefs.getInt(KEY_MAX_WIDTH_PERCENT, DEF_MAX_WIDTH_PERCENT)
+        ),
+        marquee = prefs.getBoolean(KEY_MARQUEE, false),
     )
 
     fun save(prefs: SharedPreferences, style: Style) {
@@ -198,6 +223,8 @@ object LyricPrefs {
             .putInt(KEY_WORD_DIM_COLOR, style.wordDimColor)
             .putFloat(KEY_WORD_DIM_ALPHA, style.wordDimAlpha)
             .putBoolean(KEY_WORD_SMOOTH, style.wordSmooth)
+            .putInt(KEY_MAX_WIDTH_PERCENT, clampMaxWidthPercent(style.maxWidthPercent))
+            .putBoolean(KEY_MARQUEE, style.marquee)
             .apply()
     }
 
