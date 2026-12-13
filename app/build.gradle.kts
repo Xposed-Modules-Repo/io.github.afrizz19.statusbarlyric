@@ -29,6 +29,12 @@ android {
         val lrcmuxBase = localProperties.getProperty("lrcmuxBaseUrl")
             ?: "https://api.lrcmux.dev"
         buildConfigField("String", "LRCMUX_BASE_URL", "\"$lrcmuxBase\"")
+
+        // BetterLyrics is the fallback provider (word-timed TTML).
+        // Override in local.properties:  betterlyricsBaseUrl=https://api.betterlyrics.org
+        val betterlyricsBase = localProperties.getProperty("betterlyricsBaseUrl")
+            ?: "https://api.betterlyrics.org"
+        buildConfigField("String", "BETTERLYRICS_BASE_URL", "\"$betterlyricsBase\"")
     }
 
     val signing = localProperties.getProperty("androidStoreFile")?.let {

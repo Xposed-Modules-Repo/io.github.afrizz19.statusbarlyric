@@ -9,7 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.view.isVisible
-import io.github.afrizz19.statusbarlyric.api.LrcMuxApiClient
+import io.github.afrizz19.statusbarlyric.api.FetchOutcome
 import io.github.afrizz19.statusbarlyric.api.LyricsRepository
 import io.github.afrizz19.statusbarlyric.media.MediaSessionReader
 import io.github.afrizz19.statusbarlyric.media.TrackInfo
@@ -316,16 +316,17 @@ object LyricController {
         val title = track.title
         val album = track.album
         val durationMs = track.durationMs
+        val providerOrder = HookPrefs.style(SystemClock.uptimeMillis()).providerOrder
 
         io.execute {
-            val outcome = repo.fetchLyricsOutcome(artist, title, album, durationMs)
+            val outcome = repo.fetchLyricsOutcome(artist, title, album, durationMs, providerOrder)
             main.post {
                 // A newer track was selected while this fetch was in flight — drop it.
                 if (token != fetchToken) return@post
                 fetchInFlight = false
 
                 when (outcome) {
-                    is LrcMuxApiClient.FetchOutcome.Found -> {
+                    is FetchOutcome.Found -> {
                         val result = outcome.result
                         val loaded = LyricSyncEngine(result.lines)
                         lyricsCache[trackKey] = loaded
@@ -334,10 +335,11 @@ object LyricController {
                         failedAttempts = 0
                         XposedBridge.log(
                             "$TAG: loaded ${result.lines.size} lines for $artist - $title " +
-                                "(level=${result.level} source=${result.source ?: "?"})"
+                                "(level=${result.level} provider=${result.provider ?: "?"} " +
+                                "source=${result.source ?: "?"})"
                         )
                     }
-                    LrcMuxApiClient.FetchOutcome.Empty -> {
+                    FetchOutcome.Empty -> {
                         val emptyEngine = LyricSyncEngine(emptyList())
                         lyricsCache[trackKey] = emptyEngine
                         engine = emptyEngine
@@ -345,7 +347,7 @@ object LyricController {
                         failedAttempts = 0
                         XposedBridge.log("$TAG: no lyrics for $artist - $title")
                     }
-                    LrcMuxApiClient.FetchOutcome.Failed -> {
+                    FetchOutcome.Failed -> {
                         failedTrackKey = trackKey
                         failedAtMs = SystemClock.elapsedRealtime()
                         failedAttempts++

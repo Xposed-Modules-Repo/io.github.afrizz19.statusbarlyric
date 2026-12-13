@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -61,6 +63,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -71,7 +74,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.afrizz19.statusbarlyric.BuildConfig
-import io.github.afrizz19.statusbarlyric.api.LrcMuxApiClient
+import io.github.afrizz19.statusbarlyric.api.ProviderIds
+import io.github.afrizz19.statusbarlyric.api.ProviderOrder
 import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
 import io.github.afrizz19.statusbarlyric.update.AppUpdateChecker
 import io.github.afrizz19.statusbarlyric.update.UpdateOutcome
@@ -134,6 +138,7 @@ private fun SetupScreen() {
         LayoutSetting(style) { update(it) }
         LockScreenSetting(style) { update(it) }
         MediaSourceSetting(style) { update(it) }
+        ProviderSetting(style) { update(it) }
         ColorSetting(style) { update(it) }
         ShadowSetting(style) { update(it) }
         OutlineSetting(style) { update(it) }
@@ -157,17 +162,6 @@ private fun SetupScreen() {
                 "Musicolet, etc.). Lyrics replace the clock while playing, and the clock returns " +
                 "when playback pauses or stops.",
         )
-
-        Card(modifier = Modifier.padding(top = 4.dp)) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Lyrics API", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "All lyrics come from lrcmux, a public third-party service — " +
-                        "${LrcMuxApiClient.DEFAULT_BASE_URL}/get?artist=…&title=…",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
 
         SectionLabel("Updates")
         UpdatesCard()
@@ -369,8 +363,51 @@ private fun MediaSourceSetting(style: LyricPrefs.Style, onChange: (LyricPrefs.St
 }
 
 /**
- * Word-level (karaoke) animation toggle. All lyrics come from lrcmux;
- * it provides word timings when available, otherwise line-level timing.
+ * Which lyrics services to ask, and in what order. The next one is only tried when the
+ * previous one has no lyrics for the track (or could not be reached).
+ */
+@Composable
+private fun ProviderSetting(style: LyricPrefs.Style, onChange: (LyricPrefs.Style) -> Unit) {
+    val all = listOf(ProviderIds.LRCMUX, ProviderIds.BETTERLYRICS)
+    val current = ProviderOrder.resolve(style.providerOrder, all)
+    val options = listOf(
+        "lrcmux, then BetterLyrics" to listOf(ProviderIds.LRCMUX, ProviderIds.BETTERLYRICS),
+        "BetterLyrics, then lrcmux" to listOf(ProviderIds.BETTERLYRICS, ProviderIds.LRCMUX),
+        "lrcmux only" to listOf(ProviderIds.LRCMUX),
+        "BetterLyrics only" to listOf(ProviderIds.BETTERLYRICS),
+    )
+
+    Card {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Lyrics sources", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Lyrics come from public third-party services: lrcmux (api.lrcmux.dev) and " +
+                    "BetterLyrics (api.betterlyrics.org). The second one is only asked when " +
+                    "the first has nothing for the track.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            for ((label, ids) in options) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectable(
+                            selected = current == ids,
+                            onClick = { onChange(style.copy(providerOrder = ids.joinToString(","))) },
+                            role = Role.RadioButton,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = current == ids, onClick = null)
+                    Text(label, modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Word-level (karaoke) animation toggle. Lyrics come from lrcmux or BetterLyrics;
+ * they provide word timings when available, otherwise line-level timing.
  */
 @Composable
 private fun ModeSetting(style: LyricPrefs.Style, onChange: (LyricPrefs.Style) -> Unit) {
@@ -382,8 +419,8 @@ private fun ModeSetting(style: LyricPrefs.Style, onChange: (LyricPrefs.Style) ->
                 onChange(style.copy(mode = if (it) LyricPrefs.MODE_WORD else LyricPrefs.MODE_LINE))
             }
             Text(
-                "Each word lights up as it's sung. Lrcmux provides word timings when " +
-                    "available; tracks with only line timing show as a plain line.",
+                "Each word lights up as it's sung. Word timings are used when the lyrics " +
+                    "source has them; tracks with only line timing show as a plain line.",
                 style = MaterialTheme.typography.bodySmall,
             )
 

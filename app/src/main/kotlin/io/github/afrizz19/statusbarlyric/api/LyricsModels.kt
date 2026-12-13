@@ -35,4 +35,17 @@ data class LyricsResult(
     val level: SyncLevel,
     /** Provider-reported upstream source, for logging. Null if unknown. */
     val source: String? = null,
+    /** Id of the [LyricsProvider] that served this result, set by [LyricsRepository]. */
+    val provider: String? = null,
 )
+
+/**
+ * Distinguishes "the provider confirmed there are no lyrics" ([Empty]) from "transient
+ * network / server failure" ([Failed]), so callers can cache empty tracks while still
+ * retrying transient errors.
+ */
+sealed interface FetchOutcome {
+    data class Found(val result: LyricsResult) : FetchOutcome
+    data object Empty : FetchOutcome
+    data object Failed : FetchOutcome
+}
