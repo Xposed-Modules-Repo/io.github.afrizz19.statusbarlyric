@@ -42,8 +42,8 @@ class BetterLyricsApiClient(
         return try {
             conn = (URL(builder.build().toString()).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 15_000
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", USER_AGENT)
             }
@@ -89,6 +89,8 @@ class BetterLyricsApiClient(
     companion object {
         private const val TAG = "BetterLyricsClient"
         private const val TOO_MANY_REQUESTS = 429
+        private const val CONNECT_TIMEOUT_MS = 4_000
+        private const val READ_TIMEOUT_MS = 5_000
         private const val MAX_BODY_BYTES = 2 * 1024 * 1024
         private const val USER_AGENT = "StatusBarLyric16 (+https://github.com/afrizz19/io.github.afrizz19.statusbarlyric)"
         val DEFAULT_BASE_URL: String = BuildConfig.BETTERLYRICS_BASE_URL

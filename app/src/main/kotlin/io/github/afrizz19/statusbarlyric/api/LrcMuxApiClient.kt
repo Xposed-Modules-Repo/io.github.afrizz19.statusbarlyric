@@ -72,8 +72,8 @@ class LrcMuxApiClient(
         return try {
             conn = (URL(builder.build().toString()).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 15_000
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
                 setRequestProperty("Accept", "application/json")
             }
 
@@ -100,6 +100,8 @@ class LrcMuxApiClient(
 
     companion object {
         private const val TAG = "LrcMuxApiClient"
+        private const val CONNECT_TIMEOUT_MS = 4_000
+        private const val READ_TIMEOUT_MS = 5_000
         val DEFAULT_BASE_URL: String = BuildConfig.LRCMUX_BASE_URL
 
         /**

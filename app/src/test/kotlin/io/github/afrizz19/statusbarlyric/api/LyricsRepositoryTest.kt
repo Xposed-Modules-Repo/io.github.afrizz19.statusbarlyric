@@ -187,4 +187,48 @@ class LyricsRepositoryTest {
         assertEquals(1, a.calls)
         assertEquals(0, b.calls)
     }
+
+    @Test
+    fun `stalled primary provider triggers hedged fallback without waiting for full timeout`() {
+        val slowPrimary = FakeProvider("betterlyrics") {
+            Thread.sleep(800)
+            FetchOutcome.Failed
+        }
+        val fastFallback = FakeProvider("lrcmux") { found("fast fallback") }
+        val repo = LyricsRepository(
+            providers = listOf(slowPrimary, fastFallback),
+            hedgeDelayMs = 40L,
+            wordUpgradeWaitMs = 40L,
+        )
+
+        val startMs = System.currentTimeMillis()
+        val outcome = fetch(repo, order = "betterlyrics,lrcmux", preferWordSync = true) as FetchOutcome.Found
+        val elapsedMs = System.currentTimeMillis() - startMs
+
+        assertEquals("lrcmux", outcome.result.provider)
+        assertEquals("fast fallback", outcome.result.lines.single().text)
+        assertTrue("expected hedged fallback well under 800ms, took ${elapsedMs}ms", elapsedMs < 500L)
+    }
+
+    @Test
+    fun `word upgrade wait is bounded so a slow secondary does not delay line lyrics`() {
+        val fastLine = FakeProvider("betterlyrics") { found("line now") }
+        val slowSecondary = FakeProvider("lrcmux") {
+            Thread.sleep(800)
+            foundWords("too late")
+        }
+        val repo = LyricsRepository(
+            providers = listOf(fastLine, slowSecondary),
+            hedgeDelayMs = 40L,
+            wordUpgradeWaitMs = 50L,
+        )
+
+        val startMs = System.currentTimeMillis()
+        val outcome = fetch(repo, order = "betterlyrics,lrcmux", preferWordSync = true) as FetchOutcome.Found
+        val elapsedMs = System.currentTimeMillis() - startMs
+
+        assertEquals("betterlyrics", outcome.result.provider)
+        assertEquals("line now", outcome.result.lines.single().text)
+        assertTrue("expected bounded upgrade wait under 500ms, took ${elapsedMs}ms", elapsedMs < 500L)
+    }
 }

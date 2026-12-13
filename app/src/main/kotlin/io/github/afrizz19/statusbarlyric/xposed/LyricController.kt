@@ -20,7 +20,9 @@ import io.github.afrizz19.statusbarlyric.sync.WordProgressResolver
 import de.robv.android.xposed.XposedBridge
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Drives the lyric view(s) from inside the SystemUI process:
@@ -51,7 +53,17 @@ object LyricController {
     private const val COMPOSE_VIEW_CLASS = "androidx.compose.ui.platform.ComposeView"
 
     private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "lyric-fetch") }
+    // Small daemon pool so skipping tracks starts fetching immediately instead of
+    // queueing behind an abandoned slow HTTP request.
+    private val io = ThreadPoolExecutor(
+        4,
+        4,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+    ) { r -> Thread(r, "lyric-fetch").apply { isDaemon = true } }.apply {
+        allowCoreThreadTimeOut(true)
+    }
 
     private val repo = LyricsRepository()
     private var reader: MediaSessionReader? = null

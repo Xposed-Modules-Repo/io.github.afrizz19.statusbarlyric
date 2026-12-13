@@ -1,14 +1,26 @@
 package io.github.afrizz19.statusbarlyric.api
 
 import android.util.Log
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Fetches synced lyrics from the configured [providers], trying them in the user's order
- * until one has lyrics. lrcmux and BetterLyrics both provide word-level (karaoke) timing
- * when they have it.
+ * until one has lyrics.
+ *
+ * When more than one provider is enabled, uses hedged fallback: if the primary provider
+ * has not answered within [hedgeDelayMs], the next provider starts in parallel so a
+ * stalled upstream never delays lyrics by a full socket timeout.
  */
 class LyricsRepository(
     private val providers: List<LyricsProvider> = listOf(LrcMuxApiClient(), BetterLyricsApiClient()),
+    private val hedgeDelayMs: Long = DEFAULT_HEDGE_DELAY_MS,
+    private val wordUpgradeWaitMs: Long = DEFAULT_WORD_UPGRADE_WAIT_MS,
+    private val executor: ExecutorService = SHARED_EXECUTOR,
 ) {
 
     /**
@@ -27,13 +39,14 @@ class LyricsRepository(
         (fetchLyricsOutcome(artist, title, album, durationMs, providerOrder, preferWordSync) as? FetchOutcome.Found)?.result
 
     /**
-     * Fetches lyrics and applies [TranslationFilter]. The outcome keeps the difference
-     * between "every provider confirmed there are none" ([FetchOutcome.Empty]) and "at
-     * least one provider could not answer" ([FetchOutcome.Failed]), so a track is only
-     * cached as lyric-less when nothing could have had it.
+     * Fetches lyrics and applies [TranslationFilter]. Keeps the distinction between
+     * "every provider confirmed there are none" ([FetchOutcome.Empty]) and "at least one
+     * provider could not answer" ([FetchOutcome.Failed]), so a track is only cached as
+     * lyric-less when nothing could have had it.
      *
      * When [preferWordSync] is true and a provider only returns line-level lyrics, the
-     * repository keeps that result as a fallback and asks later providers for word timings.
+     * repository keeps that result as a fallback and asks later providers for word timings
+     * (bounded by [wordUpgradeWaitMs] so a slow secondary does not hold up display).
      */
     fun fetchLyricsOutcome(
         artist: String,
@@ -44,49 +57,194 @@ class LyricsRepository(
         preferWordSync: Boolean = false,
     ): FetchOutcome {
         val byId = providers.associateBy { it.id }
-        val order = ProviderOrder.resolve(providerOrder, providers.map { it.id })
+        val selected = ProviderOrder.resolve(providerOrder, providers.map { it.id })
+            .mapNotNull { byId[it] }
+        if (selected.isEmpty()) return FetchOutcome.Empty
+        if (selected.size == 1) {
+            return fetchSingle(selected[0], artist, title, album, durationMs)
+        }
+        return fetchHedged(selected, artist, title, album, durationMs, preferWordSync)
+    }
 
-        var anyFailed = false
-        var lineFallback: LyricsResult? = null
-        for (provider in order.mapNotNull { byId[it] }) {
-            // A provider that breaks its no-throw contract must not take the others down with it.
-            val outcome = try {
-                provider.fetch(artist, title, album, durationMs)
-            } catch (t: Throwable) {
-                Log.w(TAG, "${provider.id} threw for $artist - $title", t)
-                FetchOutcome.Failed
+    private fun fetchHedged(
+        selected: List<LyricsProvider>,
+        artist: String,
+        title: String,
+        album: String,
+        durationMs: Long,
+        preferWordSync: Boolean,
+    ): FetchOutcome {
+        val completion = ExecutorCompletionService<IndexedOutcome>(executor)
+        val futures = arrayOfNulls<Future<IndexedOutcome>>(selected.size)
+        val outcomes = arrayOfNulls<FetchOutcome>(selected.size)
+        var launched = 0
+        var completed = 0
+
+        fun launchNext() {
+            val idx = launched++
+            val provider = selected[idx]
+            futures[idx] = completion.submit {
+                IndexedOutcome(idx, fetchSingle(provider, artist, title, album, durationMs))
             }
-            when (outcome) {
-                is FetchOutcome.Found -> {
-                    val result = outcome.result
-                    // Applied here rather than in a provider: a bilingual result is a
-                    // property of the lyric, not of where it came from.
-                    val stripped = TranslationFilter.strip(result.lines)
-                    val filtered = if (stripped.size == result.lines.size) result else result.copy(lines = stripped)
-                    if (filtered.lines.isNotEmpty()) {
-                        val tagged = filtered.copy(provider = provider.id)
-                        val hasWordSync = tagged.level == SyncLevel.WORD && tagged.lines.any { it.words != null }
-                        if (!preferWordSync || hasWordSync) {
-                            return FetchOutcome.Found(tagged)
+        }
+
+        // Start primary provider immediately.
+        launchNext()
+        var nextHedgeAtNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(hedgeDelayMs)
+        var upgradeDeadlineNs: Long? = null
+
+        try {
+            while (completed < selected.size) {
+                val nowNs = System.nanoTime()
+
+                // Launch next provider if the previous one has been silent past hedgeDelayMs.
+                if (launched < selected.size && nowNs >= nextHedgeAtNs) {
+                    Log.i(TAG, "${selected[launched - 1].id} slow for $artist - $title, hedging with ${selected[launched].id}")
+                    launchNext()
+                    nextHedgeAtNs = nowNs + TimeUnit.MILLISECONDS.toNanos(hedgeDelayMs)
+                }
+
+                // Compute how long to wait for the next completion before either hedging or
+                // returning a line-level fallback.
+                val waitNs = computeNextWaitNs(
+                    nowNs = nowNs,
+                    hasMoreToLaunch = launched < selected.size,
+                    nextHedgeAtNs = nextHedgeAtNs,
+                    upgradeDeadlineNs = upgradeDeadlineNs,
+                )
+
+                val future = if (waitNs == null) {
+                    completion.take()
+                } else {
+                    completion.poll(waitNs.coerceAtLeast(1L), TimeUnit.NANOSECONDS)
+                }
+
+                if (future == null) {
+                    val afterNs = System.nanoTime()
+                    if (upgradeDeadlineNs != null && afterNs >= upgradeDeadlineNs) {
+                        break
+                    }
+                    continue
+                }
+
+                val item = try {
+                    future.get()
+                } catch (_: Throwable) {
+                    completed++
+                    continue
+                }
+                outcomes[item.index] = item.outcome
+                completed++
+
+                when (val outcome = item.outcome) {
+                    is FetchOutcome.Found -> {
+                        val isWord = hasWordSync(outcome.result)
+                        if (!preferWordSync || isWord) {
+                            // If a secondary provider answered while primary was already hedged
+                            // past hedgeDelayMs, take it immediately rather than waiting longer.
+                            return outcome
                         }
-                        if (lineFallback == null) {
-                            lineFallback = tagged
-                            Log.i(TAG, "${provider.id} only had line lyrics for $artist - $title, checking next provider for word timings")
+                        // Line-only result in karaoke mode: launch any unlaunched provider right
+                        // away to check for word timings, capped by wordUpgradeWaitMs.
+                        if (launched < selected.size) {
+                            Log.i(
+                                TAG,
+                                "${selected[item.index].id} only had line lyrics for $artist - $title, " +
+                                    "checking next provider for word timings",
+                            )
+                            while (launched < selected.size) launchNext()
+                        }
+                        if (upgradeDeadlineNs == null) {
+                            upgradeDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wordUpgradeWaitMs)
+                        }
+                    }
+                    FetchOutcome.Empty, FetchOutcome.Failed -> {
+                        if (outcome == FetchOutcome.Failed && launched < selected.size) {
+                            Log.i(TAG, "${selected[item.index].id} failed for $artist - $title, trying the next provider")
+                        }
+                        // Don't wait for hedgeDelayMs if an active provider already gave up.
+                        if (launched < selected.size) {
+                            launchNext()
+                            nextHedgeAtNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(hedgeDelayMs)
                         }
                     }
                 }
-                FetchOutcome.Empty -> Unit
-                FetchOutcome.Failed -> {
-                    anyFailed = true
-                    Log.i(TAG, "${provider.id} failed for $artist - $title, trying the next provider")
-                }
             }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
+            for (f in futures) f?.cancel(false)
         }
-        if (lineFallback != null) return FetchOutcome.Found(lineFallback)
-        return if (anyFailed) FetchOutcome.Failed else FetchOutcome.Empty
+
+        val found = outcomes.filterIsInstance<FetchOutcome.Found>()
+        if (found.isNotEmpty()) {
+            if (preferWordSync) {
+                found.firstOrNull { hasWordSync(it.result) }?.let { return it }
+            }
+            return found.first()
+        }
+        return if (outcomes.any { it == FetchOutcome.Failed }) FetchOutcome.Failed else FetchOutcome.Empty
     }
+
+    private fun computeNextWaitNs(
+        nowNs: Long,
+        hasMoreToLaunch: Boolean,
+        nextHedgeAtNs: Long,
+        upgradeDeadlineNs: Long?,
+    ): Long? {
+        val hedgeWait = if (hasMoreToLaunch) (nextHedgeAtNs - nowNs).coerceAtLeast(0L) else null
+        val upgradeWait = upgradeDeadlineNs?.let { (it - nowNs).coerceAtLeast(0L) }
+        return when {
+            hedgeWait != null && upgradeWait != null -> minOf(hedgeWait, upgradeWait)
+            hedgeWait != null -> hedgeWait
+            else -> upgradeWait
+        }
+    }
+
+    private fun fetchSingle(
+        provider: LyricsProvider,
+        artist: String,
+        title: String,
+        album: String,
+        durationMs: Long,
+    ): FetchOutcome {
+        val outcome = try {
+            provider.fetch(artist, title, album, durationMs)
+        } catch (t: Throwable) {
+            Log.w(TAG, "${provider.id} threw for $artist - $title", t)
+            FetchOutcome.Failed
+        }
+        return when (outcome) {
+            is FetchOutcome.Found -> {
+                val result = outcome.result
+                val stripped = TranslationFilter.strip(result.lines)
+                val filtered = if (stripped.size == result.lines.size) result else result.copy(lines = stripped)
+                if (filtered.lines.isEmpty()) FetchOutcome.Empty
+                else FetchOutcome.Found(filtered.copy(provider = provider.id))
+            }
+            FetchOutcome.Empty -> FetchOutcome.Empty
+            FetchOutcome.Failed -> FetchOutcome.Failed
+        }
+    }
+
+    private fun hasWordSync(result: LyricsResult): Boolean =
+        result.level == SyncLevel.WORD && result.lines.any { it.words != null }
+
+    private data class IndexedOutcome(val index: Int, val outcome: FetchOutcome)
 
     private companion object {
         const val TAG = "LyricsRepository"
+        const val DEFAULT_HEDGE_DELAY_MS = 1_200L
+        const val DEFAULT_WORD_UPGRADE_WAIT_MS = 1_500L
+
+        val SHARED_EXECUTOR: ExecutorService = ThreadPoolExecutor(
+            4,
+            4,
+            30L,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(),
+        ) { r -> Thread(r, "lyric-provider").apply { isDaemon = true } }.apply {
+            allowCoreThreadTimeOut(true)
+        }
     }
 }
