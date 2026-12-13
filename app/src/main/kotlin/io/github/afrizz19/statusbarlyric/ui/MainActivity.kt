@@ -26,6 +26,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.afrizz19.statusbarlyric.BuildConfig
+import io.github.afrizz19.statusbarlyric.StatusBarLyricApp
 import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
 
 private enum class SettingsTab(val label: String) {
@@ -71,10 +73,22 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SettingsScreen() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { LyricPrefs.of(context) }
+    var prefs by remember { mutableStateOf(LyricPrefs.of(context)) }
     var style by remember { mutableStateOf(LyricPrefs.style(prefs)) }
+    var active by remember { mutableStateOf(LyricPrefs.sharedWithHook) }
     var selectedTab by rememberSaveable { mutableStateOf(SettingsTab.APPEARANCE) }
     val scrollState = rememberScrollState()
+
+    DisposableEffect(context) {
+        val listener: (android.content.SharedPreferences?) -> Unit = {
+            val nextPrefs = LyricPrefs.of(context)
+            prefs = nextPrefs
+            style = LyricPrefs.style(nextPrefs)
+            active = LyricPrefs.sharedWithHook
+        }
+        StatusBarLyricApp.addRemotePrefsListener(listener)
+        onDispose { StatusBarLyricApp.removeRemotePrefsListener(listener) }
+    }
 
     LaunchedEffect(selectedTab) {
         scrollState.scrollTo(0)
@@ -93,7 +107,7 @@ private fun SettingsScreen() {
             .padding(horizontal = 16.dp),
     ) {
         TopHeader(
-            active = LyricPrefs.sharedWithHook,
+            active = active,
             onStatusClick = { selectedTab = SettingsTab.SETUP },
         )
 
@@ -130,14 +144,14 @@ private fun SettingsScreen() {
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!LyricPrefs.sharedWithHook && selectedTab != SettingsTab.SETUP) {
+            if (!active && selectedTab != SettingsTab.SETUP) {
                 CompactInactiveBanner(onOpenSetup = { selectedTab = SettingsTab.SETUP })
             }
 
             when (selectedTab) {
                 SettingsTab.APPEARANCE -> AppearanceTab(style = style, onChange = ::update)
                 SettingsTab.PLAYBACK -> PlaybackTab(style = style, onChange = ::update)
-                SettingsTab.SETUP -> SetupTab()
+                SettingsTab.SETUP -> SetupTab(active = active)
             }
         }
     }

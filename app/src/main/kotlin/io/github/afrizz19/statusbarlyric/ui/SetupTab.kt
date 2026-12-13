@@ -46,8 +46,7 @@ private const val AUTHOR_URL = "https://github.com/afrizz19"
 private const val REPO_URL = "https://github.com/afrizz19/io.github.afrizz19.statusbarlyric"
 
 @Composable
-fun SetupTab() {
-    val active = LyricPrefs.sharedWithHook
+fun SetupTab(active: Boolean = LyricPrefs.sharedWithHook) {
     var showGuide by rememberSaveable { mutableStateOf(!active) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -74,6 +74,12 @@ android {
         buildConfig = true
     }
 
+    packaging {
+        resources {
+            merges += "META-INF/xposed/*"
+        }
+    }
+
     testOptions {
         // The API clients touch android.util.Log; the stub throws otherwise and the
         // pure parser tests would fail for a reason that has nothing to do with parsing.
@@ -93,9 +99,10 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.android)
 
-    // Xposed framework API. compileOnly: provided by LSPosed at runtime — must NOT
-    // be bundled into the APK.
+    // Xposed framework APIs. compileOnly: provided by LSPosed at runtime, never bundled.
     compileOnly(libs.xposed.api)
+    compileOnly(libs.libxposed.api)
+    implementation(libs.libxposed.service)
 
     val composeBom = platform(libs.compose.bom)
     implementation(composeBom)

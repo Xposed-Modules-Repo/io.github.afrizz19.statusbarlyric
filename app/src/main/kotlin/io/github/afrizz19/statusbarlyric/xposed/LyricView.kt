@@ -716,9 +716,9 @@ class LyricView(context: Context) : TextView(context) {
     private fun logSweepFailure(t: Throwable) {
         if (loggedSweepFailure) return
         loggedSweepFailure = true
-        de.robv.android.xposed.XposedBridge.log(
+        HookLog.log(
             "StatusBarLyric16: karaoke sweep disabled for this frame: " +
-                android.util.Log.getStackTraceString(t)
+                android.util.Log.getStackTraceString(t),
         )
     }
 

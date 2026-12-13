@@ -118,14 +118,28 @@ object LyricPrefs {
         private set
 
     /**
-     * The preference file must be world-readable or SystemUI can't see it. LSPosed
-     * intercepts `MODE_WORLD_READABLE` for module apps; if it doesn't (module not
-     * enabled yet), fall back so the UI still works — the hook just keeps its default.
+     * Returns the SharedPreferences visible to SystemUI: libxposed `RemotePreferences` on
+     * API 101+ frameworks, falling back to `MODE_WORLD_READABLE` on legacy LSPosed (v93),
+     * and finally `MODE_PRIVATE` when the module is inactive.
      */
     @SuppressLint("WorldReadableFiles")
     @Suppress("DEPRECATION")
-    fun of(context: Context): SharedPreferences =
-        (runCatching { context.getSharedPreferences(FILE, Context.MODE_WORLD_READABLE) }
+    fun of(context: Context): SharedPreferences {
+        val remote = io.github.afrizz19.statusbarlyric.StatusBarLyricApp.remotePreferences
+        if (remote != null) {
+            sharedWithHook = true
+            // One-time seed/migration into RemotePreferences so upgrades keep existing settings.
+            if (!remote.contains(KEY_TEXT_COLOR)) {
+                val local = runCatching { context.getSharedPreferences(FILE, Context.MODE_PRIVATE) }.getOrNull()
+                if (local != null && local.contains(KEY_TEXT_COLOR)) {
+                    save(remote, style(local))
+                } else {
+                    setTextColor(remote, FOLLOW_CLOCK)
+                }
+            }
+            return remote
+        }
+        return (runCatching { context.getSharedPreferences(FILE, Context.MODE_WORLD_READABLE) }
             .onSuccess { sharedWithHook = true }
             .onFailure { sharedWithHook = false }
             .getOrElse { context.getSharedPreferences(FILE, Context.MODE_PRIVATE) })
@@ -134,6 +148,7 @@ object LyricPrefs {
                 // exists the hook has nothing to read. Seed it on first launch.
                 if (!it.contains(KEY_TEXT_COLOR)) setTextColor(it, FOLLOW_CLOCK)
             }
+    }
 
     fun textColor(prefs: SharedPreferences): Int =
         prefs.getInt(KEY_TEXT_COLOR, FOLLOW_CLOCK)
