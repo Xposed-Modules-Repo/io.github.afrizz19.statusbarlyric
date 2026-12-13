@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.afrizz19.statusbarlyric"
         minSdk = 30
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         // Lyrics come from lrcmux, a third-party public API that provides both
         // line-level and word-level (karaoke) timing.
@@ -65,7 +65,7 @@ android {
     applicationVariants.all {
         outputs.all {
             (this as BaseVariantOutputImpl).outputFileName =
-                "StatusBarLyric16-$versionName($versionCode)-$name.apk"
+                "StatusBarLyric-$versionName($versionCode)-$name.apk"
         }
     }
 
