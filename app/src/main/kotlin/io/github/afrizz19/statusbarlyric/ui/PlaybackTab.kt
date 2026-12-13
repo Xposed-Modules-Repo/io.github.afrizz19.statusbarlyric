@@ -1,0 +1,147 @@
+package io.github.afrizz19.statusbarlyric.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import io.github.afrizz19.statusbarlyric.api.ProviderIds
+import io.github.afrizz19.statusbarlyric.api.ProviderOrder
+import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
+import kotlin.math.roundToInt
+
+@Composable
+fun PlaybackTab(
+    style: LyricPrefs.Style,
+    onChange: (LyricPrefs.Style) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GroupHeading("Timing")
+        SettingsGroup {
+            val offsetLabel = "${if (style.syncOffsetMs > 0) "+" else ""}${style.syncOffsetMs} ms" +
+                when {
+                    style.syncOffsetMs > 0 -> " (lines show earlier)"
+                    style.syncOffsetMs < 0 -> " (lines show later)"
+                    else -> ""
+                }
+            SliderHeader(
+                title = "Sync offset",
+                valueLabel = offsetLabel,
+                canReset = style.syncOffsetMs != LyricPrefs.DEF_SYNC_OFFSET,
+                onReset = { onChange(style.copy(syncOffsetMs = LyricPrefs.DEF_SYNC_OFFSET)) },
+            )
+            Slider(
+                value = style.syncOffsetMs.toFloat(),
+                onValueChange = {
+                    val snapped = ((it / 50f).roundToInt() * 50)
+                        .coerceIn(LyricPrefs.SYNC_OFFSET_MIN, LyricPrefs.SYNC_OFFSET_MAX)
+                    onChange(style.copy(syncOffsetMs = snapped))
+                },
+                valueRange = LyricPrefs.SYNC_OFFSET_MIN.toFloat()..LyricPrefs.SYNC_OFFSET_MAX.toFloat(),
+                steps = 59,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = "Drag right if the lyric arrives late. Bluetooth headphones usually need " +
+                    "+150 to +300 ms.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        GroupHeading("Lyrics sources")
+        SettingsGroup {
+            val all = listOf(ProviderIds.LRCMUX, ProviderIds.BETTERLYRICS)
+            val current = ProviderOrder.resolve(style.providerOrder, all)
+            val options = listOf(
+                "lrcmux, then BetterLyrics" to listOf(ProviderIds.LRCMUX, ProviderIds.BETTERLYRICS),
+                "BetterLyrics, then lrcmux" to listOf(ProviderIds.BETTERLYRICS, ProviderIds.LRCMUX),
+                "lrcmux only" to listOf(ProviderIds.LRCMUX),
+                "BetterLyrics only" to listOf(ProviderIds.BETTERLYRICS),
+            )
+
+            Text(
+                text = "Lyrics come from public third-party services: lrcmux (api.lrcmux.dev) and " +
+                    "BetterLyrics (api.betterlyrics.org). In karaoke mode, if the first source " +
+                    "only has line timing, the next source is checked for word timings.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Column(modifier = Modifier.selectableGroup()) {
+                for ((label, ids) in options) {
+                    val isSelected = current == ids
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .selectable(
+                                selected = isSelected,
+                                onClick = {
+                                    onChange(style.copy(providerOrder = ids.joinToString(",")))
+                                },
+                                role = Role.RadioButton,
+                            )
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = isSelected, onClick = null)
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(start = 12.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        GroupHeading("Media & lock screen")
+        SettingsGroup {
+            SwitchRow(
+                title = "Ignore browsers & video apps",
+                subtitle = "Skips web browsers, short-form video apps, and video playback so only " +
+                    "music players trigger lyrics. Turn off to allow web players too.",
+                checked = style.ignoreVideoApps,
+                onCheckedChange = { onChange(style.copy(ignoreVideoApps = it)) },
+            )
+            OutlinedTextField(
+                value = style.blockedPackagesRaw,
+                onValueChange = { onChange(style.copy(blockedPackagesRaw = it)) },
+                label = { Text("Blocked package names (optional)") },
+                placeholder = { Text("com.example.video, org.example.radio") },
+                supportingText = {
+                    Text("Comma-separated Android package IDs to skip even when playing audio.")
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            SettingsDivider()
+
+            SwitchRow(
+                title = "Disable on lock screen",
+                subtitle = "Keep the regular status bar clock visible while the device is locked.",
+                checked = style.hideOnLockScreen,
+                onCheckedChange = { onChange(style.copy(hideOnLockScreen = it)) },
+            )
+        }
+    }
+}
