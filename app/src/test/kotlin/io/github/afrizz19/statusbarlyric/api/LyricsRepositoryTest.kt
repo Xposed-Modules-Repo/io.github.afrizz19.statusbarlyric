@@ -23,8 +23,23 @@ class LyricsRepositoryTest {
         LyricsResult(listOf(SyncedLine(startMs = 1000L, text = text)), SyncLevel.LINE, source = "upstream")
     )
 
-    private fun fetch(repo: LyricsRepository, order: String? = null) =
-        repo.fetchLyricsOutcome("Artist", "Title", providerOrder = order)
+    private fun foundWords(text: String) = FetchOutcome.Found(
+        LyricsResult(
+            listOf(
+                SyncedLine(
+                    startMs = 1000L,
+                    text = text,
+                    endMs = 2000L,
+                    words = listOf(TimedWord(text, 1000L, 2000L)),
+                )
+            ),
+            SyncLevel.WORD,
+            source = "upstream",
+        )
+    )
+
+    private fun fetch(repo: LyricsRepository, order: String? = null, preferWordSync: Boolean = false) =
+        repo.fetchLyricsOutcome("Artist", "Title", providerOrder = order, preferWordSync = preferWordSync)
 
     @Test
     fun `first provider with lyrics wins and the second is not asked`() {
@@ -127,5 +142,49 @@ class LyricsRepositoryTest {
         assertEquals(all, ProviderOrder.resolve("nope", all))
         assertEquals(all, ProviderOrder.resolve("", all))
         assertEquals(all, ProviderOrder.resolve(null, all))
+    }
+
+    @Test
+    fun `preferWordSync upgrades line result from first provider to word result from second`() {
+        val a = FakeProvider("betterlyrics") { found("line only") }
+        val b = FakeProvider("lrcmux") { foundWords("word timed") }
+
+        val outcome = fetch(
+            LyricsRepository(listOf(a, b)),
+            order = "betterlyrics,lrcmux",
+            preferWordSync = true,
+        ) as FetchOutcome.Found
+
+        assertEquals("lrcmux", outcome.result.provider)
+        assertEquals(SyncLevel.WORD, outcome.result.level)
+        assertEquals("word timed", outcome.result.lines.single().text)
+        assertEquals(1, a.calls)
+        assertEquals(1, b.calls)
+    }
+
+    @Test
+    fun `preferWordSync keeps first provider line result when second has no word timing or fails`() {
+        val a1 = FakeProvider("betterlyrics") { found("from first") }
+        val b1 = FakeProvider("lrcmux") { found("from second") }
+        val lineOnly = fetch(LyricsRepository(listOf(a1, b1)), order = "betterlyrics,lrcmux", preferWordSync = true) as FetchOutcome.Found
+        assertEquals("betterlyrics", lineOnly.result.provider)
+        assertEquals("from first", lineOnly.result.lines.single().text)
+
+        val a2 = FakeProvider("betterlyrics") { found("from first") }
+        val b2 = FakeProvider("lrcmux") { FetchOutcome.Failed }
+        val afterFail = fetch(LyricsRepository(listOf(a2, b2)), order = "betterlyrics,lrcmux", preferWordSync = true) as FetchOutcome.Found
+        assertEquals("betterlyrics", afterFail.result.provider)
+    }
+
+    @Test
+    fun `preferWordSync stops immediately when first provider already has word timing`() {
+        val a = FakeProvider("betterlyrics") { foundWords("already word timed") }
+        val b = FakeProvider("lrcmux") { foundWords("other") }
+
+        val outcome = fetch(LyricsRepository(listOf(a, b)), order = "betterlyrics,lrcmux", preferWordSync = true) as FetchOutcome.Found
+
+        assertEquals("betterlyrics", outcome.result.provider)
+        assertEquals(1, a.calls)
+        assertEquals(0, b.calls)
     }
 }

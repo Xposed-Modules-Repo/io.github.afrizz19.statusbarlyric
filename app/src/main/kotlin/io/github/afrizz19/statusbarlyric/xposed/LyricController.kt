@@ -316,10 +316,19 @@ object LyricController {
         val title = track.title
         val album = track.album
         val durationMs = track.durationMs
-        val providerOrder = HookPrefs.style(SystemClock.uptimeMillis()).providerOrder
+        val style = HookPrefs.style(SystemClock.uptimeMillis())
+        val providerOrder = style.providerOrder
+        val preferWordSync = style.mode == LyricPrefs.MODE_WORD
 
         io.execute {
-            val outcome = repo.fetchLyricsOutcome(artist, title, album, durationMs, providerOrder)
+            val outcome = repo.fetchLyricsOutcome(
+                artist = artist,
+                title = title,
+                album = album,
+                durationMs = durationMs,
+                providerOrder = providerOrder,
+                preferWordSync = preferWordSync,
+            )
             main.post {
                 // A newer track was selected while this fetch was in flight — drop it.
                 if (token != fetchToken) return@post
