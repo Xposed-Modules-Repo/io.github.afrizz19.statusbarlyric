@@ -24,18 +24,12 @@ import java.net.URL
  */
 class LrcMuxApiClient(
     private val baseUrl: String = DEFAULT_BASE_URL,
-) {
+) : LyricsProvider {
 
-    /**
-     * Distinguishes "server confirmed there are no lyrics (404 / instrumental)" from
-     * "transient network / server failure", so callers can cache empty tracks while still
-     * retrying transient errors.
-     */
-    sealed interface FetchOutcome {
-        data class Found(val result: LyricsResult) : FetchOutcome
-        data object Empty : FetchOutcome
-        data object Failed : FetchOutcome
-    }
+    override val id: String = ProviderIds.LRCMUX
+
+    override fun fetch(artist: String, title: String, album: String, durationMs: Long): FetchOutcome =
+        fetchLyricsOutcome(artist, title, album, durationMs)
 
     /**
      * @param durationMs track length, 0 if unknown. Both this and [album] are optional but
@@ -78,8 +72,8 @@ class LrcMuxApiClient(
         return try {
             conn = (URL(builder.build().toString()).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 15_000
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
                 setRequestProperty("Accept", "application/json")
             }
 
@@ -106,6 +100,8 @@ class LrcMuxApiClient(
 
     companion object {
         private const val TAG = "LrcMuxApiClient"
+        private const val CONNECT_TIMEOUT_MS = 4_000
+        private const val READ_TIMEOUT_MS = 5_000
         val DEFAULT_BASE_URL: String = BuildConfig.LRCMUX_BASE_URL
 
         /**

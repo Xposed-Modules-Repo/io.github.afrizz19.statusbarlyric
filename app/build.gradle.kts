@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.afrizz19.statusbarlyric"
         minSdk = 30
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         // Lyrics come from lrcmux, a third-party public API that provides both
         // line-level and word-level (karaoke) timing.
@@ -29,6 +29,12 @@ android {
         val lrcmuxBase = localProperties.getProperty("lrcmuxBaseUrl")
             ?: "https://api.lrcmux.dev"
         buildConfigField("String", "LRCMUX_BASE_URL", "\"$lrcmuxBase\"")
+
+        // BetterLyrics is the fallback provider (word-timed TTML).
+        // Override in local.properties:  betterlyricsBaseUrl=https://api.betterlyrics.org
+        val betterlyricsBase = localProperties.getProperty("betterlyricsBaseUrl")
+            ?: "https://api.betterlyrics.org"
+        buildConfigField("String", "BETTERLYRICS_BASE_URL", "\"$betterlyricsBase\"")
     }
 
     val signing = localProperties.getProperty("androidStoreFile")?.let {
@@ -59,13 +65,19 @@ android {
     applicationVariants.all {
         outputs.all {
             (this as BaseVariantOutputImpl).outputFileName =
-                "StatusBarLyric16-$versionName($versionCode)-$name.apk"
+                "StatusBarLyric-$versionName($versionCode)-$name.apk"
         }
     }
 
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    packaging {
+        resources {
+            merges += "META-INF/xposed/*"
+        }
     }
 
     testOptions {
@@ -87,9 +99,10 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.android)
 
-    // Xposed framework API. compileOnly: provided by LSPosed at runtime — must NOT
-    // be bundled into the APK.
+    // Xposed framework APIs. compileOnly: provided by LSPosed at runtime, never bundled.
     compileOnly(libs.xposed.api)
+    compileOnly(libs.libxposed.api)
+    implementation(libs.libxposed.service)
 
     val composeBom = platform(libs.compose.bom)
     implementation(composeBom)

@@ -7,6 +7,8 @@ compose-bom = "2025.05.00"
 lifecycle = "2.9.0"
 coroutines = "1.9.0"
 xposed-api = "82"
+libxposed-api = "101.0.1"
+libxposed-service = "101.0.0"
 junit = "4.13.2"
 json = "20240303"
 
@@ -23,6 +25,8 @@ compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 xposed-api = { module = "de.robv.android.xposed:api", version.ref = "xposed-api" }
+libxposed-api = { module = "io.github.libxposed:api", version.ref = "libxposed-api" }
+libxposed-service = { module = "io.github.libxposed:service", version.ref = "libxposed-service" }
 junit = { module = "junit:junit", version.ref = "junit" }
 json = { module = "org.json:json", version.ref = "json" }
 

@@ -58,6 +58,9 @@ object LyricPrefs {
     /** Comma- or whitespace-separated package names excluded from lyrics lookup. */
     const val KEY_BLOCKED_PACKAGES = "blocked_packages"
 
+    /** Comma-separated lyrics provider ids, in the order they are tried. */
+    const val KEY_PROVIDER_ORDER = "provider_order"
+
     /** Sentinel: use whatever colour the status bar clock currently has. */
     const val FOLLOW_CLOCK = 0
 
@@ -80,6 +83,9 @@ object LyricPrefs {
     const val DEF_WORD_DIM_ALPHA = 0.45f
     const val DEF_MAX_WIDTH_PERCENT = 62
     const val DEF_IGNORE_VIDEO_APPS = true
+
+    /** lrcmux first, BetterLyrics as the fallback. */
+    const val DEF_PROVIDER_ORDER = "lrcmux,betterlyrics"
 
     /** Range offered by the offset slider, in ms. */
     const val SYNC_OFFSET_MIN = -1500
@@ -112,14 +118,28 @@ object LyricPrefs {
         private set
 
     /**
-     * The preference file must be world-readable or SystemUI can't see it. LSPosed
-     * intercepts `MODE_WORLD_READABLE` for module apps; if it doesn't (module not
-     * enabled yet), fall back so the UI still works — the hook just keeps its default.
+     * Returns the SharedPreferences visible to SystemUI: libxposed `RemotePreferences` on
+     * API 101+ frameworks, falling back to `MODE_WORLD_READABLE` on legacy LSPosed (v93),
+     * and finally `MODE_PRIVATE` when the module is inactive.
      */
     @SuppressLint("WorldReadableFiles")
     @Suppress("DEPRECATION")
-    fun of(context: Context): SharedPreferences =
-        (runCatching { context.getSharedPreferences(FILE, Context.MODE_WORLD_READABLE) }
+    fun of(context: Context): SharedPreferences {
+        val remote = io.github.afrizz19.statusbarlyric.StatusBarLyricApp.remotePreferences
+        if (remote != null) {
+            sharedWithHook = true
+            // One-time seed/migration into RemotePreferences so upgrades keep existing settings.
+            if (!remote.contains(KEY_TEXT_COLOR)) {
+                val local = runCatching { context.getSharedPreferences(FILE, Context.MODE_PRIVATE) }.getOrNull()
+                if (local != null && local.contains(KEY_TEXT_COLOR)) {
+                    save(remote, style(local))
+                } else {
+                    setTextColor(remote, FOLLOW_CLOCK)
+                }
+            }
+            return remote
+        }
+        return (runCatching { context.getSharedPreferences(FILE, Context.MODE_WORLD_READABLE) }
             .onSuccess { sharedWithHook = true }
             .onFailure { sharedWithHook = false }
             .getOrElse { context.getSharedPreferences(FILE, Context.MODE_PRIVATE) })
@@ -128,6 +148,7 @@ object LyricPrefs {
                 // exists the hook has nothing to read. Seed it on first launch.
                 if (!it.contains(KEY_TEXT_COLOR)) setTextColor(it, FOLLOW_CLOCK)
             }
+    }
 
     fun textColor(prefs: SharedPreferences): Int =
         prefs.getInt(KEY_TEXT_COLOR, FOLLOW_CLOCK)
@@ -163,6 +184,7 @@ object LyricPrefs {
         val hideOnLockScreen: Boolean = false,
         val ignoreVideoApps: Boolean = DEF_IGNORE_VIDEO_APPS,
         val blockedPackagesRaw: String = "",
+        val providerOrder: String = DEF_PROVIDER_ORDER,
     ) {
         companion object {
             val DEFAULT = Style(
@@ -185,6 +207,7 @@ object LyricPrefs {
                 hideOnLockScreen = false,
                 ignoreVideoApps = DEF_IGNORE_VIDEO_APPS,
                 blockedPackagesRaw = "",
+                providerOrder = DEF_PROVIDER_ORDER,
             )
         }
     }
@@ -228,6 +251,7 @@ object LyricPrefs {
         hideOnLockScreen = prefs.getBoolean(KEY_HIDE_ON_LOCK_SCREEN, false),
         ignoreVideoApps = prefs.getBoolean(KEY_IGNORE_VIDEO_APPS, DEF_IGNORE_VIDEO_APPS),
         blockedPackagesRaw = prefs.getString(KEY_BLOCKED_PACKAGES, "").orEmpty(),
+        providerOrder = prefs.getString(KEY_PROVIDER_ORDER, DEF_PROVIDER_ORDER) ?: DEF_PROVIDER_ORDER,
     )
 
     fun save(prefs: SharedPreferences, style: Style) {
@@ -251,6 +275,7 @@ object LyricPrefs {
             putBoolean(KEY_HIDE_ON_LOCK_SCREEN, style.hideOnLockScreen)
             putBoolean(KEY_IGNORE_VIDEO_APPS, style.ignoreVideoApps)
             putString(KEY_BLOCKED_PACKAGES, style.blockedPackagesRaw)
+            putString(KEY_PROVIDER_ORDER, style.providerOrder)
         }
     }
 

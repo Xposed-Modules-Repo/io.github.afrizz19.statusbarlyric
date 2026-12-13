@@ -9,7 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.view.isVisible
-import io.github.afrizz19.statusbarlyric.api.LrcMuxApiClient
+import io.github.afrizz19.statusbarlyric.api.FetchOutcome
 import io.github.afrizz19.statusbarlyric.api.LyricsRepository
 import io.github.afrizz19.statusbarlyric.media.MediaSessionReader
 import io.github.afrizz19.statusbarlyric.media.TrackInfo
@@ -17,10 +17,11 @@ import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
 import io.github.afrizz19.statusbarlyric.sync.ActiveLine
 import io.github.afrizz19.statusbarlyric.sync.LyricSyncEngine
 import io.github.afrizz19.statusbarlyric.sync.WordProgressResolver
-import de.robv.android.xposed.XposedBridge
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Drives the lyric view(s) from inside the SystemUI process:
@@ -51,7 +52,17 @@ object LyricController {
     private const val COMPOSE_VIEW_CLASS = "androidx.compose.ui.platform.ComposeView"
 
     private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "lyric-fetch") }
+    // Small daemon pool so skipping tracks starts fetching immediately instead of
+    // queueing behind an abandoned slow HTTP request.
+    private val io = ThreadPoolExecutor(
+        4,
+        4,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+    ) { r -> Thread(r, "lyric-fetch").apply { isDaemon = true } }.apply {
+        allowCoreThreadTimeOut(true)
+    }
 
     private val repo = LyricsRepository()
     private var reader: MediaSessionReader? = null
@@ -163,7 +174,7 @@ object LyricController {
         if (running) return
         running = true
         main.post(tick)
-        XposedBridge.log("$TAG: controller started (${slots.size} slot(s))")
+        HookLog.log("$TAG: controller started (${slots.size} slot(s))")
     }
 
     private val tick = object : Runnable {
@@ -171,14 +182,14 @@ object LyricController {
             try {
                 update()
             } catch (t: Throwable) {
-                XposedBridge.log("$TAG: tick failed: ${android.util.Log.getStackTraceString(t)}")
+                HookLog.log("$TAG: tick failed: ${android.util.Log.getStackTraceString(t)}")
             }
             slots.removeAll { !it.alive() }
             // Stop ticking if every view was torn down (SystemUI restart) — the hook
             // will call start() again on the new views.
             if (slots.isEmpty()) {
                 running = false
-                XposedBridge.log("$TAG: controller stopped (no views)")
+                HookLog.log("$TAG: controller stopped (no views)")
                 return
             }
             main.postDelayed(this, TICK_MS)
@@ -316,40 +327,51 @@ object LyricController {
         val title = track.title
         val album = track.album
         val durationMs = track.durationMs
+        val style = HookPrefs.style(SystemClock.uptimeMillis())
+        val providerOrder = style.providerOrder
+        val preferWordSync = style.mode == LyricPrefs.MODE_WORD
 
         io.execute {
-            val outcome = repo.fetchLyricsOutcome(artist, title, album, durationMs)
+            val outcome = repo.fetchLyricsOutcome(
+                artist = artist,
+                title = title,
+                album = album,
+                durationMs = durationMs,
+                providerOrder = providerOrder,
+                preferWordSync = preferWordSync,
+            )
             main.post {
                 // A newer track was selected while this fetch was in flight — drop it.
                 if (token != fetchToken) return@post
                 fetchInFlight = false
 
                 when (outcome) {
-                    is LrcMuxApiClient.FetchOutcome.Found -> {
+                    is FetchOutcome.Found -> {
                         val result = outcome.result
                         val loaded = LyricSyncEngine(result.lines)
                         lyricsCache[trackKey] = loaded
                         engine = loaded
                         failedTrackKey = null
                         failedAttempts = 0
-                        XposedBridge.log(
+                        HookLog.log(
                             "$TAG: loaded ${result.lines.size} lines for $artist - $title " +
-                                "(level=${result.level} source=${result.source ?: "?"})"
+                                "(level=${result.level} provider=${result.provider ?: "?"} " +
+                                "source=${result.source ?: "?"})"
                         )
                     }
-                    LrcMuxApiClient.FetchOutcome.Empty -> {
+                    FetchOutcome.Empty -> {
                         val emptyEngine = LyricSyncEngine(emptyList())
                         lyricsCache[trackKey] = emptyEngine
                         engine = emptyEngine
                         failedTrackKey = null
                         failedAttempts = 0
-                        XposedBridge.log("$TAG: no lyrics for $artist - $title")
+                        HookLog.log("$TAG: no lyrics for $artist - $title")
                     }
-                    LrcMuxApiClient.FetchOutcome.Failed -> {
+                    FetchOutcome.Failed -> {
                         failedTrackKey = trackKey
                         failedAtMs = SystemClock.elapsedRealtime()
                         failedAttempts++
-                        XposedBridge.log("$TAG: fetch failed for $artist - $title (attempt $failedAttempts)")
+                        HookLog.log("$TAG: fetch failed for $artist - $title (attempt $failedAttempts)")
                     }
                 }
             }
@@ -400,7 +422,7 @@ object LyricController {
         val first = shownText == null && text != null
         shownText = text
         applyToSlots(text)
-        if (first) XposedBridge.log("$TAG: rendering to ${slots.size} slot(s)")
+        if (first) HookLog.log("$TAG: rendering to ${slots.size} slot(s)")
     }
 
     private fun applyToSlots(text: String?) {
