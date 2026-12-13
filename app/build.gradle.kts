@@ -65,7 +65,7 @@ android {
     applicationVariants.all {
         outputs.all {
             (this as BaseVariantOutputImpl).outputFileName =
-                "StatusBarLyric-$versionName($versionCode)-$name.apk"
+                "StatusBarLyric-$versionName-$name.apk"
         }
     }
 

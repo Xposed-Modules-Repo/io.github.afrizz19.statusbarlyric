@@ -128,7 +128,7 @@ Prerequisites: **JDK 21** and the Android SDK (**API 36**). Ensure `local.proper
 ./gradlew lintDebug            # Android lint
 ```
 
-Local APK output: `app/build/outputs/apk/<variant>/StatusBarLyric-<versionName>(<versionCode>)-<variant>.apk` (for example `StatusBarLyric-1.2.0(3)-release.apk`).
+Local APK output: `app/build/outputs/apk/<variant>/StatusBarLyric-<versionName>-<variant>.apk` (for example `StatusBarLyric-1.2.0-release.apk`).
 
 <details>
 <summary><b>Signing and publishing a release</b></summary>
