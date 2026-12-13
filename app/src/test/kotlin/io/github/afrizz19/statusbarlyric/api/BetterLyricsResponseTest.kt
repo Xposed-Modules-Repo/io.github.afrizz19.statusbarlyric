@@ -48,4 +48,60 @@ class BetterLyricsResponseTest {
         assertEquals(FetchOutcome.Failed, BetterLyricsApiClient.parseResponse("definitely not json"))
         assertTrue(BetterLyricsApiClient.parseResponse(wrap("<tt><body>")) is FetchOutcome.Failed)
     }
+
+    @Test
+    fun `album fallback upgrades line-only result to word-timed result without album`() {
+        val lineResult = FetchOutcome.Found(
+            LyricsResult(listOf(SyncedLine(5107L, "To the tempo of your uptight")), SyncLevel.LINE)
+        )
+        val wordResult = FetchOutcome.Found(
+            LyricsResult(
+                listOf(
+                    SyncedLine(
+                        startMs = 5107L,
+                        text = "To the tempo of your uptight",
+                        endMs = 7374L,
+                        words = listOf(TimedWord("To", 5107L, 5447L)),
+                    )
+                ),
+                SyncLevel.WORD,
+            )
+        )
+        val seenAlbums = mutableListOf<String>()
+
+        val outcome = BetterLyricsApiClient.fetchWithAlbumFallback("Merry Christmas, Please Don't Call") { al ->
+            seenAlbums += al
+            if (al.isNotEmpty()) BetterLyricsApiClient.AttemptResult(lineResult)
+            else BetterLyricsApiClient.AttemptResult(wordResult)
+        }
+
+        assertEquals(listOf("Merry Christmas, Please Don't Call", ""), seenAlbums)
+        assertEquals(wordResult, outcome)
+    }
+
+    @Test
+    fun `album fallback retries without album on 401 or failure but never on 429`() {
+        val wordResult = FetchOutcome.Found(
+            LyricsResult(
+                listOf(SyncedLine(1000L, "Hello", 2000L, listOf(TimedWord("Hello", 1000L, 2000L)))),
+                SyncLevel.WORD,
+            )
+        )
+        val retried = mutableListOf<String>()
+        val recovered = BetterLyricsApiClient.fetchWithAlbumFallback("Some Album") { al ->
+            retried += al
+            if (al.isNotEmpty()) BetterLyricsApiClient.AttemptResult(FetchOutcome.Failed)
+            else BetterLyricsApiClient.AttemptResult(wordResult)
+        }
+        assertEquals(listOf("Some Album", ""), retried)
+        assertEquals(wordResult, recovered)
+
+        val rateLimitedCalls = mutableListOf<String>()
+        val rateLimited = BetterLyricsApiClient.fetchWithAlbumFallback("Some Album") { al ->
+            rateLimitedCalls += al
+            BetterLyricsApiClient.AttemptResult(FetchOutcome.Failed, rateLimited = true)
+        }
+        assertEquals(listOf("Some Album"), rateLimitedCalls)
+        assertEquals(FetchOutcome.Failed, rateLimited)
+    }
 }

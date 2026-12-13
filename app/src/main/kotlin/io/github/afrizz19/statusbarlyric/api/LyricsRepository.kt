@@ -139,10 +139,22 @@ class LyricsRepository(
                 when (val outcome = item.outcome) {
                     is FetchOutcome.Found -> {
                         val isWord = hasWordSync(outcome.result)
-                        if (!preferWordSync || isWord) {
-                            // If a secondary provider answered while primary was already hedged
-                            // past hedgeDelayMs, take it immediately rather than waiting longer.
+                        if (!preferWordSync) {
                             return outcome
+                        }
+                        if (isWord) {
+                            val primaryFound = firstEarlierFound(outcomes, item.index)
+                            if (primaryFound == null || isConsistentWordUpgrade(primaryFound.result, outcome.result)) {
+                                // Either no earlier provider answered yet (hedged fast-path) or the
+                                // word-timed upgrade is consistent with the primary provider's lyrics.
+                                return outcome
+                            }
+                            Log.i(
+                                TAG,
+                                "Ignoring inconsistent word upgrade from ${selected[item.index].id} for $artist - $title; " +
+                                    "keeping ${primaryFound.result.provider}",
+                            )
+                            continue
                         }
                         // Line-only result in karaoke mode: launch any unlaunched provider right
                         // away to check for word timings, capped by wordUpgradeWaitMs.
@@ -178,10 +190,14 @@ class LyricsRepository(
 
         val found = outcomes.filterIsInstance<FetchOutcome.Found>()
         if (found.isNotEmpty()) {
+            val primary = found.first()
             if (preferWordSync) {
-                found.firstOrNull { hasWordSync(it.result) }?.let { return it }
+                found.firstOrNull { candidate ->
+                    hasWordSync(candidate.result) &&
+                        (candidate === primary || isConsistentWordUpgrade(primary.result, candidate.result))
+                }?.let { return it }
             }
-            return found.first()
+            return primary
         }
         return if (outcomes.any { it == FetchOutcome.Failed }) FetchOutcome.Failed else FetchOutcome.Empty
     }
@@ -227,15 +243,81 @@ class LyricsRepository(
         }
     }
 
+    private fun firstEarlierFound(outcomes: Array<FetchOutcome?>, beforeIndex: Int): FetchOutcome.Found? {
+        for (i in 0 until beforeIndex) {
+            val outcome = outcomes[i]
+            if (outcome is FetchOutcome.Found) return outcome
+        }
+        return null
+    }
+
     private fun hasWordSync(result: LyricsResult): Boolean =
         result.level == SyncLevel.WORD && result.lines.any { it.words != null }
 
     private data class IndexedOutcome(val index: Int, val outcome: FetchOutcome)
 
-    private companion object {
-        const val TAG = "LyricsRepository"
-        const val DEFAULT_HEDGE_DELAY_MS = 1_200L
-        const val DEFAULT_WORD_UPGRADE_WAIT_MS = 1_500L
+    internal companion object {
+        private const val TAG = "LyricsRepository"
+        private const val DEFAULT_HEDGE_DELAY_MS = 1_200L
+        private const val DEFAULT_WORD_UPGRADE_WAIT_MS = 1_500L
+        private const val MAX_WORD_UPGRADE_SHIFT_MS = 6_000L
+
+        /**
+         * Verifies that a secondary provider's word-timed [candidate] actually matches the same
+         * recording as the primary provider's line-timed [base]. Prevents a live cut, radio edit,
+         * or wrong track match from overwriting accurate studio lyrics just because it has word
+         * timestamps.
+         */
+        internal fun isConsistentWordUpgrade(base: LyricsResult, candidate: LyricsResult): Boolean {
+            if (base.lines.isEmpty() || candidate.lines.isEmpty()) return false
+
+            if (base.lines.size < 3 || candidate.lines.size < 3) {
+                return kotlin.math.abs(candidate.lines.first().startMs - base.lines.first().startMs) <= MAX_WORD_UPGRADE_SHIFT_MS
+            }
+
+            val baseSamples = base.lines.asSequence()
+                .map { it.startMs to normalizeForMatch(it.text) }
+                .filter { it.second.isNotEmpty() }
+                .take(10)
+                .toList()
+            val candidateLines = candidate.lines.map { it.startMs to normalizeForMatch(it.text) }
+                .filter { it.second.isNotEmpty() }
+
+            if (baseSamples.isEmpty() || candidateLines.isEmpty()) return false
+
+            val shifts = mutableListOf<Long>()
+            for ((baseStart, baseNorm) in baseSamples) {
+                val baseWords = baseNorm.split(' ').toSet()
+                val match = candidateLines.firstOrNull { (_, candNorm) ->
+                    candNorm == baseNorm || wordOverlap(baseWords, candNorm.split(' ').toSet()) >= 0.7
+                }
+                if (match != null) {
+                    shifts += kotlin.math.abs(match.first - baseStart)
+                }
+            }
+
+            if (shifts.isEmpty()) {
+                // Both have multi-line lyrics with zero overlapping lines in the opening section:
+                // likely a completely different song or language.
+                return false
+            }
+
+            shifts.sort()
+            val medianShift = shifts[shifts.size / 2]
+            return medianShift <= MAX_WORD_UPGRADE_SHIFT_MS
+        }
+
+        private fun normalizeForMatch(text: String): String =
+            text.lowercase()
+                .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+
+        private fun wordOverlap(a: Set<String>, b: Set<String>): Double {
+            if (a.isEmpty() || b.isEmpty()) return 0.0
+            val common = a.count { it in b }
+            return common.toDouble() / minOf(a.size, b.size).toDouble()
+        }
 
         val SHARED_EXECUTOR: ExecutorService = ThreadPoolExecutor(
             4,

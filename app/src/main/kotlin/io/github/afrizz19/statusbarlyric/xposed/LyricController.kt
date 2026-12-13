@@ -141,6 +141,8 @@ object LyricController {
     private var failedAtMs = 0L
     private var failedAttempts = 0
     private var fetchInFlight = false
+    private var lastProviderOrder: String? = null
+    private var lastPreferWordSync: Boolean? = null
 
     private var running = false
 
@@ -199,6 +201,24 @@ object LyricController {
     private fun update() {
         val now = SystemClock.elapsedRealtime()
         val style = applyStyle()
+
+        val preferWordSync = style.mode == LyricPrefs.MODE_WORD
+        if (
+            lastProviderOrder != null &&
+            (style.providerOrder != lastProviderOrder || preferWordSync != lastPreferWordSync)
+        ) {
+            HookLog.log("$TAG: lyrics source changed (${style.providerOrder}, word=$preferWordSync), refetching")
+            lyricsCache.clear()
+            currentTrackKey = null
+            engine = null
+            failedTrackKey = null
+            failedAtMs = 0L
+            failedAttempts = 0
+            fetchToken++
+            fetchInFlight = false
+        }
+        lastProviderOrder = style.providerOrder
+        lastPreferWordSync = preferWordSync
 
         if (style.hideOnLockScreen && isLockScreenShowing()) {
             // Keep cached lyrics across lock/unlock, force a fresh poll upon unlock.

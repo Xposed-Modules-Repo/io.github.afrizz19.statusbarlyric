@@ -231,4 +231,80 @@ class LyricsRepositoryTest {
         assertEquals("line now", outcome.result.lines.single().text)
         assertTrue("expected bounded upgrade wait under 500ms, took ${elapsedMs}ms", elapsedMs < 500L)
     }
+
+    @Test
+    fun `preferWordSync rejects mismatched live recording word upgrade and keeps primary studio lyrics`() {
+        val studioLine = FetchOutcome.Found(
+            LyricsResult(
+                lines = listOf(
+                    SyncedLine(5107L, "To the tempo of your uptight"),
+                    SyncedLine(7374L, "Is the flicker of a street light"),
+                    SyncedLine(10483L, "You know this moment, don't ya"),
+                ),
+                level = SyncLevel.LINE,
+                source = "betterlyrics",
+            )
+        )
+        val liveWord = FetchOutcome.Found(
+            LyricsResult(
+                lines = listOf(
+                    SyncedLine(4214L, "So all I wanna say is", 5348L, listOf(TimedWord("So", 4214L, 5348L))),
+                    SyncedLine(14911L, "Then this one is for you", 15919L, listOf(TimedWord("Then", 14911L, 15919L))),
+                    SyncedLine(37025L, "To the tempo of your uptight", 39387L, listOf(TimedWord("To", 37025L, 39387L))),
+                    SyncedLine(39387L, "Is the flicker of a street light?", 41035L, listOf(TimedWord("Is", 39387L, 41035L))),
+                ),
+                level = SyncLevel.WORD,
+                source = "kugou",
+            )
+        )
+        val a = FakeProvider("betterlyrics") { studioLine }
+        val b = FakeProvider("lrcmux") { liveWord }
+
+        val outcome = fetch(
+            LyricsRepository(listOf(a, b)),
+            order = "betterlyrics,lrcmux",
+            preferWordSync = true,
+        ) as FetchOutcome.Found
+
+        assertEquals("betterlyrics", outcome.result.provider)
+        assertEquals(SyncLevel.LINE, outcome.result.level)
+        assertEquals(5107L, outcome.result.lines.first().startMs)
+    }
+
+    @Test
+    fun `preferWordSync accepts matching studio word upgrade within timing tolerance`() {
+        val studioLine = FetchOutcome.Found(
+            LyricsResult(
+                lines = listOf(
+                    SyncedLine(5107L, "To the tempo of your uptight"),
+                    SyncedLine(7374L, "Is the flicker of a street light"),
+                    SyncedLine(10483L, "You know this moment, don't ya"),
+                ),
+                level = SyncLevel.LINE,
+                source = "betterlyrics",
+            )
+        )
+        val studioWord = FetchOutcome.Found(
+            LyricsResult(
+                lines = listOf(
+                    SyncedLine(5250L, "To the tempo of your uptight", 7400L, listOf(TimedWord("To", 5250L, 5500L))),
+                    SyncedLine(7500L, "Is the flicker of a street light", 9700L, listOf(TimedWord("Is", 7500L, 7700L))),
+                    SyncedLine(10600L, "You know this moment, don't you", 13300L, listOf(TimedWord("You", 10600L, 10800L))),
+                ),
+                level = SyncLevel.WORD,
+                source = "lrcmux",
+            )
+        )
+        val a = FakeProvider("betterlyrics") { studioLine }
+        val b = FakeProvider("lrcmux") { studioWord }
+
+        val outcome = fetch(
+            LyricsRepository(listOf(a, b)),
+            order = "betterlyrics,lrcmux",
+            preferWordSync = true,
+        ) as FetchOutcome.Found
+
+        assertEquals("lrcmux", outcome.result.provider)
+        assertEquals(SyncLevel.WORD, outcome.result.level)
+    }
 }

@@ -29,7 +29,12 @@ class BetterLyricsApiClient(
 
     override fun fetch(artist: String, title: String, album: String, durationMs: Long): FetchOutcome {
         if (artist.isBlank() || title.isBlank()) return FetchOutcome.Empty
+        return fetchWithAlbumFallback(album) { queryAlbum ->
+            fetchOnce(artist, title, queryAlbum, durationMs)
+        }
+    }
 
+    private fun fetchOnce(artist: String, title: String, album: String, durationMs: Long): AttemptResult {
         val builder = baseUrl.trimEnd('/').toUri()
             .buildUpon()
             .appendPath("getLyrics")
@@ -49,23 +54,23 @@ class BetterLyricsApiClient(
             }
 
             when (val code = conn.responseCode) {
-                HttpURLConnection.HTTP_OK -> parseResponse(readCapped(conn))
+                HttpURLConnection.HTTP_OK -> AttemptResult(parseResponse(readCapped(conn)))
                 HttpURLConnection.HTTP_NOT_FOUND -> {
                     Log.i(TAG, "betterlyrics 404 (no lyrics) for $artist - $title")
-                    FetchOutcome.Empty
+                    AttemptResult(FetchOutcome.Empty)
                 }
                 TOO_MANY_REQUESTS -> {
                     Log.w(TAG, "betterlyrics rate limited (retry-after=${conn.getHeaderField("Retry-After")})")
-                    FetchOutcome.Failed
+                    AttemptResult(FetchOutcome.Failed, rateLimited = true)
                 }
                 else -> {
                     Log.w(TAG, "betterlyrics $code for $artist - $title")
-                    FetchOutcome.Failed
+                    AttemptResult(FetchOutcome.Failed)
                 }
             }
         } catch (t: Throwable) {
             Log.w(TAG, "betterlyrics fetch failed for $artist - $title", t)
-            FetchOutcome.Failed
+            AttemptResult(FetchOutcome.Failed)
         } finally {
             conn?.disconnect()
         }
@@ -86,6 +91,11 @@ class BetterLyricsApiClient(
         return out.toString(Charsets.UTF_8.name())
     }
 
+    internal data class AttemptResult(
+        val outcome: FetchOutcome,
+        val rateLimited: Boolean = false,
+    )
+
     companion object {
         private const val TAG = "BetterLyricsClient"
         private const val TOO_MANY_REQUESTS = 429
@@ -94,6 +104,37 @@ class BetterLyricsApiClient(
         private const val MAX_BODY_BYTES = 2 * 1024 * 1024
         private const val USER_AGENT = "StatusBarLyric16 (+https://github.com/afrizz19/io.github.afrizz19.statusbarlyric)"
         val DEFAULT_BASE_URL: String = BuildConfig.BETTERLYRICS_BASE_URL
+
+        /**
+         * BetterLyrics caches `(s, a, al, d)` separately from `(s, a, d)`: some tracks are only
+         * cached without `al`, or have word-level TTML cached without `al` while the `al` entry
+         * only has line-level TTML. When an album was supplied and the first query did not yield
+         * word-level lyrics (and was not rate-limited), retry once without `al`.
+         */
+        internal fun fetchWithAlbumFallback(
+            album: String,
+            attempt: (queryAlbum: String) -> AttemptResult,
+        ): FetchOutcome {
+            val first = attempt(album)
+            if (album.isBlank() || first.rateLimited) return first.outcome
+
+            val firstOutcome = first.outcome
+            if (firstOutcome is FetchOutcome.Found && hasWordTimings(firstOutcome.result)) {
+                return firstOutcome
+            }
+
+            val fallback = attempt("").outcome
+            return when {
+                fallback is FetchOutcome.Found && firstOutcome !is FetchOutcome.Found -> fallback
+                fallback is FetchOutcome.Found && hasWordTimings(fallback.result) -> fallback
+                firstOutcome is FetchOutcome.Found -> firstOutcome
+                firstOutcome == FetchOutcome.Failed || fallback == FetchOutcome.Failed -> FetchOutcome.Failed
+                else -> FetchOutcome.Empty
+            }
+        }
+
+        private fun hasWordTimings(result: LyricsResult): Boolean =
+            result.level == SyncLevel.WORD && result.lines.any { it.words != null }
 
         /**
          * Pure body handler, split out so it can be unit-tested without a device. Accepts the
