@@ -4,33 +4,28 @@
 
 # Status Bar Lyric
 
-### Synced and word-by-word karaoke lyrics, right in your Android status bar.
+### Live synced & word-by-word karaoke lyrics in your Android status bar — works with any music player, no companion app required.
 
-An **Xposed / LSPosed module** for **Android 11+** (`minSdk 30`, `targetSdk 36`) that replaces the status bar clock with live synced lyrics while music plays. Works with **any active music player** (Spotify, YouTube Music, YouTube Music ReVanced, Apple Music, Poweramp, Musicolet, Metrolist, and more), with **no companion app, no notification access, and no background service**.
+<br>
 
-[![Latest release](https://img.shields.io/github/v/release/afrizz19/io.github.afrizz19.statusbarlyric?style=for-the-badge&color=1db954)](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/releases/latest)
+<img src="docs/assets/demo.gif" width="760" alt="Status Bar Lyric live karaoke demo in Android status bar">
+
+<sub>Live per-word karaoke smooth sweep captured directly from the status bar</sub>
+
+<br><br>
+
+[![Download Latest](https://img.shields.io/github/v/release/afrizz19/io.github.afrizz19.statusbarlyric?label=Download&style=for-the-badge&color=1db954)](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/afrizz19/io.github.afrizz19.statusbarlyric/total?style=for-the-badge&color=2ea44f)](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/afrizz19/io.github.afrizz19.statusbarlyric/build.yml?branch=master&style=for-the-badge)](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/actions/workflows/build.yml)
 [![Android 11+ (API 30+)](https://img.shields.io/badge/Android-11%2B%20%28API%2030%2B%29-3ddc84?style=for-the-badge&logo=android&logoColor=white)](#requirements)
 [![LSPosed Repo](https://img.shields.io/badge/LSPosed-Repo-blue?style=for-the-badge)](https://github.com/Xposed-Modules-Repo/io.github.afrizz19.statusbarlyric)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=for-the-badge)](#license)
-[![Issues](https://img.shields.io/github/issues/afrizz19/io.github.afrizz19.statusbarlyric?style=for-the-badge)](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/issues)
 
-[**Download**](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/releases/latest) · [**Xposed Repo**](https://github.com/Xposed-Modules-Repo/io.github.afrizz19.statusbarlyric) · [**Features**](#features) · [**Setup**](#setup) · [**Report a bug**](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/issues/new) · [**Request a feature**](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/issues/new)
+[**Download**](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/releases/latest) · [**Features**](#features) · [**Screenshots**](#screenshots) · [**Setup**](#setup) · [**Tested Devices**](#tested-devices--roms) · [**Xposed Repo**](https://github.com/Xposed-Modules-Repo/io.github.afrizz19.statusbarlyric) · [**Report a bug**](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/issues/new)
 
 </div>
 
----
-
-## Active development
-
-This project is under active development. If you run into a bug or ROM quirk, [open an issue](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/issues/new) with:
-
-- **Bugs:** lyrics out of sync, the clock not restoring, or SystemUI crashes (include your LSPosed/Vector log and which player you used)
-- **ROM compatibility:** device model, ROM name, and Android version
-- **Missing or wrong lyrics:** song title, artist, and which lyrics source order you selected
-
-Pull requests are welcome.
+> **Requirements:** Rooted Android **11+** (`minSdk 30`, `targetSdk 36`) + **LSPosed / Vector** (libxposed API 101+ or legacy API 93). Works with **any music player** (Spotify, YouTube Music, ReVanced, Apple Music, Poweramp, Metrolist, Musicolet, etc.) — **no companion app, no SuperLyric, and no notification listener permission**.
 
 ---
 
@@ -38,7 +33,7 @@ Pull requests are welcome.
 
 | Feature | Details |
 | --- | --- |
-| **Synced lyrics** | Replaces the status bar clock while a line is active and restores it when paused, stopped, or when Quick Settings opens |
+| **Synced status-bar lyrics** | Replaces the status bar clock while a line is active and restores it automatically on pause, stop, or Quick Settings expansion |
 | **Line or per-word karaoke mode** | Word-by-word highlighting with an optional frame-rate **Smooth sweep** |
 | **Any music player** | Reads active `MediaSession` metadata directly inside SystemUI, with a toggle to ignore browsers/video apps and a custom blocked-package list |
 | **Dual lyrics providers** | Uses **lrcmux** (`api.lrcmux.dev`) and **BetterLyrics** (`api.betterlyrics.org`) with configurable order, hedged fast fallback, and automatic karaoke word-timing upgrades |
@@ -53,13 +48,28 @@ Pull requests are welcome.
 
 ---
 
+## Screenshots
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/assets/settings-appearance.png" width="270" alt="Appearance settings tab with Material You UI and live preview"></td>
+    <td align="center"><img src="docs/assets/settings-playback.png" width="270" alt="Playback settings tab with sync offset and lyrics source order"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Appearance &amp; Karaoke</b><br><sub>Live status-bar preview, swatches, smooth sweep</sub></td>
+    <td align="center"><b>Playback &amp; Sources</b><br><sub>Sync offset, dual providers, player filtering</sub></td>
+  </tr>
+</table>
+</div>
+
+---
+
 ## Requirements
 
 - A **rooted** Android device with **LSPosed** or **Vector** (supports modern **libxposed API 101+** and legacy **API 93**)
 - **Android 11+** (`minSdk 30`, `targetSdk 36`; tested through Android 16/17 including Compose status-bar clocks)
 - Any Android music player that publishes a standard `MediaSession`
-
-No SuperLyric, no notification listener permission, and no separate renderer app.
 
 ---
 
@@ -70,7 +80,7 @@ No SuperLyric, no notification listener permission, and no separate renderer app
 3. **Reboot** (or restart SystemUI) so the hook loads.
 4. **Open the Status Bar Lyric app once** to confirm the hook status is **Active**, then play a song in your music player.
 
-> **Updating between sources:** Android requires matching signing keys for in-place updates. Releases from GitHub Releases share the same persistent release key from v1.2.0 onward.
+> **Updating between sources:** Android requires matching signing keys for in-place updates. Releases from GitHub Releases and Xposed-Modules-Repo share the same persistent release key from v1.2.0 onward.
 
 <details>
 <summary><b>Using your own lyrics API mirrors</b></summary>
@@ -86,7 +96,30 @@ betterlyricsBaseUrl=https://your-betterlyrics-mirror.example.com
 
 ---
 
-## How it works
+## Tested devices & ROMs
+
+| Device | Android / ROM | Framework | Status |
+| --- | --- | --- | --- |
+| Xiaomi Redmi Note 11 Pro 4G (`2201116SG`) | Android 16 & 17 (AOSP / Compose clock) | Vector / LSPosed (API 101+) | Verified |
+| AOSP / Pixel-based ROMs | Android 11 – 16 | LSPosed (API 93 & 101+) | Supported |
+
+Using it on another device or custom ROM? [Share your result in an issue](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/issues/new) to help expand this list.
+
+---
+
+## Known limitations
+
+- **Position accuracy:** Position is extrapolated between `PlaybackState` samples assuming steady playback speed.
+- **Unsynced tracks:** If neither provider has synced lyrics, or the track is instrumental, no lyric is shown.
+- **BetterLyrics uncached tracks:** BetterLyrics serves cached tracks publicly without an API key, while uncached lookups return HTTP 401 and fall back to `lrcmux`.
+- **ROM compatibility:** The hook targets `com.android.systemui.statusbar.policy.Clock` and `com.android.systemui.statusbar.views.Clock`. Heavily customized ROMs may need another class added to `ClockInjector.CLOCK_CLASSES`.
+
+---
+
+## Technical details & building
+
+<details>
+<summary><b>How it works (architecture, rendering &amp; sync)</b></summary>
 
 Everything runs **inside the SystemUI process**. SystemUI already holds `MEDIA_CONTENT_CONTROL` and `INTERNET`, so the module reads active media sessions without notification-listener access and fetches lyrics directly.
 
@@ -104,9 +137,6 @@ Everything runs **inside the SystemUI process**. SystemUI already holds `MEDIA_C
 4. `LyricSyncEngine` binary-searches the active line for the current extrapolated playback position.
 5. The line renders in place of the clock (or sibling Compose clock view on Android 16/17), and the clock returns automatically on pause, stop, lock screen (if enabled), or Quick Settings expansion.
 
-<details>
-<summary><b>Rendering, layout, and sync details</b></summary>
-
 - **Line and karaoke mode:** In **Per-word (karaoke)** mode, the sung portion draws in the lyric colour while the unsung portion draws in a dimmed alpha (default `0.45`, adjustable `0.1` to `0.9`) or explicit colour. Enabling **Smooth sweep** interpolates frame-by-frame between 100 ms ticks. Tracks without word timings render as a plain line.
 - **Bilingual lyrics:** `TranslationFilter` strips interleaved Chinese translation lines returned by some sources.
 - **Two rows or marquee on overflow:** By default, overflowing lines split at the most balanced word boundary (`balancedSplit`). With **Marquee long lines** enabled, overflowing lines stay single-row with horizontal edge fade.
@@ -115,40 +145,8 @@ Everything runs **inside the SystemUI process**. SystemUI already holds `MEDIA_C
 
 </details>
 
----
-
-## Building
-
-Prerequisites: **JDK 21** and the Android SDK (**API 36**). Ensure `local.properties` points to a valid `sdk.dir`.
-
-```bash
-./gradlew assembleDebug        # debug APK
-./gradlew assembleRelease      # release APK
-./gradlew testDebugUnitTest    # JVM unit tests
-./gradlew lintDebug            # Android lint
-```
-
-Local APK output: `app/build/outputs/apk/<variant>/StatusBarLyric-<versionName>-<variant>.apk` (for example `StatusBarLyric-1.2.0-release.apk`).
-
 <details>
-<summary><b>Signing and publishing a release</b></summary>
-
-Without a keystore, `assembleRelease` signs with the debug key. To sign locally, add your keystore details to `local.properties` (git-ignored):
-
-```properties
-androidStoreFile=/path/to/keystore.jks
-androidStorePassword=...
-androidKeyAlias=...
-androidKeyPassword=...
-```
-
-Keep signing with the **same key** across releases so Android allows in-place updates.
-
-</details>
-
----
-
-## Project layout
+<summary><b>Project layout</b></summary>
 
 ```text
 app/src/main/
@@ -171,21 +169,46 @@ app/src/main/
 
 > **Why no OkHttp / kotlinx-serialization?** Networking runs inside the **SystemUI** process, so runtime code uses only Android framework classes (`HttpURLConnection`, `org.json`, platform SAX) to avoid injecting third-party libraries into SystemUI.
 
+</details>
+
+<details>
+<summary><b>Building from source &amp; signing</b></summary>
+
+Prerequisites: **JDK 21** and the Android SDK (**API 36**). Ensure `local.properties` points to a valid `sdk.dir`.
+
+```bash
+./gradlew assembleDebug        # debug APK
+./gradlew assembleRelease      # release APK
+./gradlew testDebugUnitTest    # JVM unit tests
+./gradlew lintDebug            # Android lint
+```
+
+Local APK output: `app/build/outputs/apk/<variant>/StatusBarLyric-<versionName>-<variant>.apk` (for example `StatusBarLyric-1.2.0-release.apk`).
+
+Without a keystore, `assembleRelease` signs with the debug key. To sign locally, add your keystore details to `local.properties` (git-ignored):
+
+```properties
+androidStoreFile=/path/to/keystore.jks
+androidStorePassword=...
+androidKeyAlias=...
+androidKeyPassword=...
+```
+
+Keep signing with the **same key** across releases so Android allows in-place updates.
+
+</details>
+
 ---
 
-## Known limitations
+## Contributing & bug reports
 
-- **Position accuracy:** Position is extrapolated between `PlaybackState` samples assuming steady playback speed.
-- **Unsynced tracks:** If neither provider has synced lyrics, or the track is instrumental, no lyric is shown.
-- **BetterLyrics uncached tracks:** BetterLyrics serves cached tracks publicly without an API key, while uncached lookups return HTTP 401 and fall back to `lrcmux`.
-- **ROM compatibility:** The hook targets `com.android.systemui.statusbar.policy.Clock` and `com.android.systemui.statusbar.views.Clock`. Heavily customized ROMs may need another class added to `ClockInjector.CLOCK_CLASSES`.
+This project is under active development and pull requests are welcome. If you run into a bug or ROM quirk, [open an issue](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/issues/new) with:
 
----
+- **Bugs:** lyrics out of sync, the clock not restoring, or SystemUI crashes (include your LSPosed/Vector log and which player you used)
+- **ROM compatibility:** device model, ROM name, and Android version
+- **Missing or wrong lyrics:** song title, artist, and which lyrics source order you selected
 
-## Contributing
-
-1. Found a bug or have an idea? [Open an issue](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/issues/new).
-2. Want to contribute code? Fork the repo, create a branch, run `./gradlew testDebugUnitTest lintDebug`, and open a pull request.
+To contribute code: fork the repo, create a branch, run `./gradlew testDebugUnitTest lintDebug`, and open a pull request.
 
 ## License
 
