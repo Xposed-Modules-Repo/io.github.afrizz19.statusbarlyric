@@ -82,6 +82,8 @@
 
 > **Updating between sources:** Android requires matching signing keys for in-place updates. Releases from GitHub Releases and Xposed-Modules-Repo share the same persistent release key from v1.2.0 onward.
 
+> **Want updates faster?** Every push to `master` is built automatically on [GitHub Actions](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/actions/workflows/build.yml?query=branch%3Amaster). Open the latest successful run and download the **`StatusBarLyric-release`** artifact (a zip containing the APK; you need to be signed in to GitHub). These builds land **before official releases**, so they may be less tested and can keep the previous version number.
+
 <details>
 <summary><b>Using your own lyrics API mirrors</b></summary>
 
