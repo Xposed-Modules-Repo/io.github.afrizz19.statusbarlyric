@@ -2,6 +2,7 @@ package io.github.afrizz19.statusbarlyric.xposed
 
 import android.util.Log
 import android.widget.TextView
+import io.github.afrizz19.statusbarlyric.BuildConfig
 import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
@@ -17,7 +18,8 @@ class ModernSystemUiLyricModule : XposedModule() {
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         HookLog.setSink { msg -> log(Log.INFO, ClockInjector.TAG, msg) }
         HookLog.log(
-            "${ClockInjector.TAG}: loaded via libxposed ($frameworkName API $apiVersion, process=${param.processName})",
+            "${ClockInjector.TAG}: loaded via libxposed ($frameworkName API $apiVersion, " +
+                "process=${param.processName}, build=${BuildConfig.VERSION_NAME}@${BuildConfig.GIT_COMMIT})",
         )
     }
 

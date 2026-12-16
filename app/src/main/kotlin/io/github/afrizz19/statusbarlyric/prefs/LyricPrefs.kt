@@ -61,6 +61,12 @@ object LyricPrefs {
     /** Comma-separated lyrics provider ids, in the order they are tried. */
     const val KEY_PROVIDER_ORDER = "provider_order"
 
+    /** EXPERIMENTAL: also show the current line on the Always-on display. */
+    const val KEY_AOD_ENABLED = "aod_enabled"
+
+    /** Vertical centre of the AOD lyric, as a percentage of screen height from the top. */
+    const val KEY_AOD_POSITION_PERCENT = "aod_position_percent"
+
     /** Sentinel: use whatever colour the status bar clock currently has. */
     const val FOLLOW_CLOCK = 0
 
@@ -90,6 +96,13 @@ object LyricPrefs {
     /** Range offered by the offset slider, in ms. */
     const val SYNC_OFFSET_MIN = -1500
     const val SYNC_OFFSET_MAX = 1500
+
+    /** Below the AOD clock and notification icons, above the lock icon on most layouts. */
+    const val DEF_AOD_POSITION_PERCENT = 70
+
+    /** Range offered by the AOD position slider, as % of screen height. */
+    const val AOD_POSITION_PERCENT_MIN = 15
+    const val AOD_POSITION_PERCENT_MAX = 90
 
     /** Range offered by the max-width slider, as % of screen width. */
     const val MAX_WIDTH_PERCENT_MIN = 20
@@ -185,6 +198,8 @@ object LyricPrefs {
         val ignoreVideoApps: Boolean = DEF_IGNORE_VIDEO_APPS,
         val blockedPackagesRaw: String = "",
         val providerOrder: String = DEF_PROVIDER_ORDER,
+        val aodEnabled: Boolean = false,
+        val aodPositionPercent: Int = DEF_AOD_POSITION_PERCENT,
     ) {
         companion object {
             val DEFAULT = Style(
@@ -208,12 +223,17 @@ object LyricPrefs {
                 ignoreVideoApps = DEF_IGNORE_VIDEO_APPS,
                 blockedPackagesRaw = "",
                 providerOrder = DEF_PROVIDER_ORDER,
+                aodEnabled = false,
+                aodPositionPercent = DEF_AOD_POSITION_PERCENT,
             )
         }
     }
 
     fun clampMaxWidthPercent(percent: Int): Int =
         percent.coerceIn(MAX_WIDTH_PERCENT_MIN, MAX_WIDTH_PERCENT_MAX)
+
+    fun clampAodPositionPercent(percent: Int): Int =
+        percent.coerceIn(AOD_POSITION_PERCENT_MIN, AOD_POSITION_PERCENT_MAX)
 
     fun maxWidthPx(screenWidthPx: Int, maxWidthPercent: Int): Int =
         (screenWidthPx * (clampMaxWidthPercent(maxWidthPercent) / 100f)).toInt().coerceAtLeast(1)
@@ -252,6 +272,10 @@ object LyricPrefs {
         ignoreVideoApps = prefs.getBoolean(KEY_IGNORE_VIDEO_APPS, DEF_IGNORE_VIDEO_APPS),
         blockedPackagesRaw = prefs.getString(KEY_BLOCKED_PACKAGES, "").orEmpty(),
         providerOrder = prefs.getString(KEY_PROVIDER_ORDER, DEF_PROVIDER_ORDER) ?: DEF_PROVIDER_ORDER,
+        aodEnabled = prefs.getBoolean(KEY_AOD_ENABLED, false),
+        aodPositionPercent = clampAodPositionPercent(
+            prefs.getInt(KEY_AOD_POSITION_PERCENT, DEF_AOD_POSITION_PERCENT)
+        ),
     )
 
     fun save(prefs: SharedPreferences, style: Style) {
@@ -276,6 +300,8 @@ object LyricPrefs {
             putBoolean(KEY_IGNORE_VIDEO_APPS, style.ignoreVideoApps)
             putString(KEY_BLOCKED_PACKAGES, style.blockedPackagesRaw)
             putString(KEY_PROVIDER_ORDER, style.providerOrder)
+            putBoolean(KEY_AOD_ENABLED, style.aodEnabled)
+            putInt(KEY_AOD_POSITION_PERCENT, clampAodPositionPercent(style.aodPositionPercent))
         }
     }
 

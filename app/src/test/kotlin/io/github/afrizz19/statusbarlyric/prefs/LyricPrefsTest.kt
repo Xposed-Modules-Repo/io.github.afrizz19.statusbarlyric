@@ -59,6 +59,23 @@ class LyricPrefsTest {
     }
 
     @Test
+    fun `AOD lyrics are off by default and round-trip with a clamped position`() {
+        assertFalse(LyricPrefs.Style.DEFAULT.aodEnabled)
+        assertEquals(LyricPrefs.DEF_AOD_POSITION_PERCENT, LyricPrefs.Style.DEFAULT.aodPositionPercent)
+
+        val prefs = InMemorySharedPreferences()
+        LyricPrefs.save(prefs, LyricPrefs.Style.DEFAULT.copy(aodEnabled = true, aodPositionPercent = 40))
+        val loaded = LyricPrefs.style(prefs)
+        assertTrue(loaded.aodEnabled)
+        assertEquals(40, loaded.aodPositionPercent)
+
+        LyricPrefs.save(prefs, loaded.copy(aodPositionPercent = 500))
+        assertEquals(LyricPrefs.AOD_POSITION_PERCENT_MAX, LyricPrefs.style(prefs).aodPositionPercent)
+        LyricPrefs.save(prefs, loaded.copy(aodPositionPercent = -3))
+        assertEquals(LyricPrefs.AOD_POSITION_PERCENT_MIN, LyricPrefs.style(prefs).aodPositionPercent)
+    }
+
+    @Test
     fun `parsePackageList normalizes case and splits commas, semicolons, and whitespace`() {
         assertEquals(emptySet<String>(), LyricPrefs.parsePackageList("  , ; \n "))
         assertEquals(

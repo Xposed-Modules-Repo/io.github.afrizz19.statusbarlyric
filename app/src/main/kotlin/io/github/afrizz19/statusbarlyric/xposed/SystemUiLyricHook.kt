@@ -2,6 +2,7 @@ package io.github.afrizz19.statusbarlyric.xposed
 
 import android.util.Log
 import android.widget.TextView
+import io.github.afrizz19.statusbarlyric.BuildConfig
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
@@ -27,7 +28,10 @@ class SystemUiLyricHook : IXposedHookLoadPackage {
             return
         }
 
-        HookLog.log("${ClockInjector.TAG}: hooking ${clockClass.name} (legacy)")
+        HookLog.log(
+            "${ClockInjector.TAG}: hooking ${clockClass.name} " +
+                "(legacy, build=${BuildConfig.VERSION_NAME}@${BuildConfig.GIT_COMMIT})",
+        )
 
         XposedHelpers.findAndHookMethod(
             clockClass,

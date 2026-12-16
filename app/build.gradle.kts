@@ -35,6 +35,16 @@ android {
         val betterlyricsBase = localProperties.getProperty("betterlyricsBaseUrl")
             ?: "https://api.betterlyrics.org"
         buildConfigField("String", "BETTERLYRICS_BASE_URL", "\"$betterlyricsBase\"")
+
+        // Short commit id, logged by the hook at startup so a log shows exactly which
+        // build SystemUI is running (the version name alone doesn't change between builds).
+        val gitCommit = runCatching {
+            providers.exec {
+                commandLine("git", "rev-parse", "--short=7", "HEAD")
+                isIgnoreExitValue = true
+            }.standardOutput.asText.get().trim()
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "unknown"
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
     }
 
     val signing = localProperties.getProperty("androidStoreFile")?.let {

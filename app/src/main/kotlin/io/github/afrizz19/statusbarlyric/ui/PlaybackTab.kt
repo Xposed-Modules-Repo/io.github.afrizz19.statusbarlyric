@@ -143,5 +143,46 @@ fun PlaybackTab(
                 onCheckedChange = { onChange(style.copy(hideOnLockScreen = it)) },
             )
         }
+
+        GroupHeading("Experimental")
+        SettingsGroup {
+            SwitchRow(
+                title = "Show lyrics on Always-on display",
+                subtitle = "Shows the current line on the AOD screen while music plays. Needs " +
+                    "Always-on display turned on in system settings, and a ROM where System UI " +
+                    "draws the AOD (AOSP, Pixel and most custom ROMs). Samsung, MIUI/HyperOS and " +
+                    "ColorOS draw AOD in their own app and are not supported. Line by line only, " +
+                    "and may use a little more battery.",
+                checked = style.aodEnabled,
+                onCheckedChange = { onChange(style.copy(aodEnabled = it)) },
+            )
+            if (style.aodEnabled) {
+                SettingsDivider()
+                SliderHeader(
+                    title = "AOD lyric position",
+                    valueLabel = "${style.aodPositionPercent}% from the top of the screen",
+                    canReset = style.aodPositionPercent != LyricPrefs.DEF_AOD_POSITION_PERCENT,
+                    onReset = {
+                        onChange(style.copy(aodPositionPercent = LyricPrefs.DEF_AOD_POSITION_PERCENT))
+                    },
+                )
+                Slider(
+                    value = style.aodPositionPercent.toFloat(),
+                    onValueChange = {
+                        onChange(style.copy(aodPositionPercent = LyricPrefs.clampAodPositionPercent(it.roundToInt())))
+                    },
+                    valueRange = LyricPrefs.AOD_POSITION_PERCENT_MIN.toFloat()..
+                        LyricPrefs.AOD_POSITION_PERCENT_MAX.toFloat(),
+                    steps = LyricPrefs.AOD_POSITION_PERCENT_MAX - LyricPrefs.AOD_POSITION_PERCENT_MIN - 1,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = "Turn the screen off while music plays to check. If nothing appears, " +
+                        "your ROM likely draws AOD outside System UI; the LSPosed log says which.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
