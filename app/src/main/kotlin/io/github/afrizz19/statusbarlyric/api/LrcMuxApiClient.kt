@@ -4,9 +4,7 @@ import android.util.Log
 import androidx.core.net.toUri
 import io.github.afrizz19.statusbarlyric.BuildConfig
 import org.json.JSONObject
-import java.io.BufferedReader
 import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * Client for the public lrcmux API, which is the only source here that publishes
@@ -19,8 +17,8 @@ import java.net.URL
  *
  * All times are absolute milliseconds from the start of the track.
  *
- * Framework-only: [HttpURLConnection] + [org.json], because this runs inside the
- * SystemUI process. [fetchLyrics] blocks — call it off the main thread.
+ * Framework-only: [HttpURLConnection] (through [BoundedHttp]) + [org.json], because this
+ * runs inside the SystemUI process. [fetchLyrics] blocks — call it off the main thread.
  */
 class LrcMuxApiClient(
     private val baseUrl: String = DEFAULT_BASE_URL,
@@ -68,16 +66,16 @@ class LrcMuxApiClient(
         if (album.isNotBlank()) builder.appendQueryParameter("album", album)
         if (durationMs > 0) builder.appendQueryParameter("duration", (durationMs / 1000).toString())
 
-        var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(builder.build().toString()).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("Accept", "application/json")
-            }
+            // Size- and time-capped: this runs inside SystemUI, see [BoundedHttp].
+            val response = BoundedHttp.get(
+                url = builder.build().toString(),
+                headers = mapOf("Accept" to "application/json"),
+                connectTimeoutMs = CONNECT_TIMEOUT_MS,
+                readTimeoutMs = READ_TIMEOUT_MS,
+            )
 
-            val code = conn.responseCode
+            val code = response.code
             if (code == HttpURLConnection.HTTP_NOT_FOUND) {
                 Log.i(TAG, "lrcmux 404 (no lyrics) for $artist - $title")
                 return FetchOutcome.Empty
@@ -87,14 +85,12 @@ class LrcMuxApiClient(
                 return FetchOutcome.Failed
             }
 
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use(BufferedReader::readText)
+            val body = response.body ?: return FetchOutcome.Failed
             val parsed = parse(body) ?: return FetchOutcome.Failed
             if (parsed.lines.isEmpty()) FetchOutcome.Empty else FetchOutcome.Found(parsed)
         } catch (t: Throwable) {
             Log.w(TAG, "lrcmux fetch failed for $artist - $title", t)
             FetchOutcome.Failed
-        } finally {
-            conn?.disconnect()
         }
     }
 

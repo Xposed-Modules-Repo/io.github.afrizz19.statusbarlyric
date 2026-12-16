@@ -15,11 +15,16 @@ import java.util.concurrent.TimeUnit
  * When more than one provider is enabled, uses hedged fallback: if the primary provider
  * has not answered within [hedgeDelayMs], the next provider starts in parallel so a
  * stalled upstream never delays lyrics by a full socket timeout.
+ *
+ * The whole hedged fetch is bounded by [overallTimeoutMs]: a provider still running then
+ * is abandoned and the fetch reports [FetchOutcome.Failed] (retryable, never cached as
+ * "no lyrics").
  */
 class LyricsRepository(
     private val providers: List<LyricsProvider> = listOf(LrcMuxApiClient(), BetterLyricsApiClient()),
     private val hedgeDelayMs: Long = DEFAULT_HEDGE_DELAY_MS,
     private val wordUpgradeWaitMs: Long = DEFAULT_WORD_UPGRADE_WAIT_MS,
+    private val overallTimeoutMs: Long = DEFAULT_OVERALL_TIMEOUT_MS,
     private val executor: ExecutorService = SHARED_EXECUTOR,
 ) {
 
@@ -90,6 +95,7 @@ class LyricsRepository(
 
         // Start primary provider immediately.
         launchNext()
+        val overallDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(overallTimeoutMs)
         var nextHedgeAtNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(hedgeDelayMs)
         var upgradeDeadlineNs: Long? = null
 
@@ -111,17 +117,18 @@ class LyricsRepository(
                     hasMoreToLaunch = launched < selected.size,
                     nextHedgeAtNs = nextHedgeAtNs,
                     upgradeDeadlineNs = upgradeDeadlineNs,
+                    overallDeadlineNs = overallDeadlineNs,
                 )
 
-                val future = if (waitNs == null) {
-                    completion.take()
-                } else {
-                    completion.poll(waitNs.coerceAtLeast(1L), TimeUnit.NANOSECONDS)
-                }
+                val future = completion.poll(waitNs.coerceAtLeast(1L), TimeUnit.NANOSECONDS)
 
                 if (future == null) {
                     val afterNs = System.nanoTime()
                     if (upgradeDeadlineNs != null && afterNs >= upgradeDeadlineNs) {
+                        break
+                    }
+                    if (afterNs >= overallDeadlineNs) {
+                        Log.w(TAG, "no complete answer for $artist - $title within ${overallTimeoutMs}ms, giving up")
                         break
                     }
                     continue
@@ -199,7 +206,9 @@ class LyricsRepository(
             }
             return primary
         }
-        return if (outcomes.any { it == FetchOutcome.Failed }) FetchOutcome.Failed else FetchOutcome.Empty
+        // Only "no lyrics" when every provider answered so. A provider that failed, threw,
+        // was still running at the deadline or never started leaves the track retryable.
+        return if (outcomes.all { it == FetchOutcome.Empty }) FetchOutcome.Empty else FetchOutcome.Failed
     }
 
     private fun computeNextWaitNs(
@@ -207,14 +216,12 @@ class LyricsRepository(
         hasMoreToLaunch: Boolean,
         nextHedgeAtNs: Long,
         upgradeDeadlineNs: Long?,
-    ): Long? {
-        val hedgeWait = if (hasMoreToLaunch) (nextHedgeAtNs - nowNs).coerceAtLeast(0L) else null
-        val upgradeWait = upgradeDeadlineNs?.let { (it - nowNs).coerceAtLeast(0L) }
-        return when {
-            hedgeWait != null && upgradeWait != null -> minOf(hedgeWait, upgradeWait)
-            hedgeWait != null -> hedgeWait
-            else -> upgradeWait
-        }
+        overallDeadlineNs: Long,
+    ): Long {
+        var wait = (overallDeadlineNs - nowNs).coerceAtLeast(0L)
+        if (hasMoreToLaunch) wait = minOf(wait, (nextHedgeAtNs - nowNs).coerceAtLeast(0L))
+        if (upgradeDeadlineNs != null) wait = minOf(wait, (upgradeDeadlineNs - nowNs).coerceAtLeast(0L))
+        return wait
     }
 
     private fun fetchSingle(
@@ -260,6 +267,13 @@ class LyricsRepository(
         private const val TAG = "LyricsRepository"
         private const val DEFAULT_HEDGE_DELAY_MS = 1_200L
         private const val DEFAULT_WORD_UPGRADE_WAIT_MS = 1_500L
+
+        /**
+         * Backstop for the whole hedged fetch. Each request is already capped by
+         * [BoundedHttp.DEFAULT_TOTAL_TIMEOUT_MS], and BetterLyrics may make two in a row
+         * (album fallback), so this only trips if a provider ignores its own limits.
+         */
+        private const val DEFAULT_OVERALL_TIMEOUT_MS = 25_000L
         private const val MAX_WORD_UPGRADE_SHIFT_MS = 6_000L
 
         /**

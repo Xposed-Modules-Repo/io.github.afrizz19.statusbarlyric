@@ -4,6 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class LyricsRepositoryTest {
 
@@ -307,4 +311,76 @@ class LyricsRepositoryTest {
         assertEquals("lrcmux", outcome.result.provider)
         assertEquals(SyncLevel.WORD, outcome.result.level)
     }
+
+    // ---- overall deadline ----
+
+    /** Runs [block] with a private pool, so providers left blocked can't starve the shared one. */
+    private fun withHangingProviders(block: (hang: () -> FetchOutcome, executor: ExecutorService) -> Unit) {
+        val release = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(4) { r -> Thread(r).apply { isDaemon = true } }
+        try {
+            block({
+                release.await()
+                FetchOutcome.Empty
+            }, executor)
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    private fun timed(block: () -> FetchOutcome): Pair<FetchOutcome, Long> {
+        val start = System.nanoTime()
+        val outcome = block()
+        return outcome to TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+    }
+
+    @Test
+    fun `providers that never answer are abandoned at the overall deadline and stay retryable`() =
+        withHangingProviders { hang, executor ->
+            val repo = LyricsRepository(
+                providers = listOf(FakeProvider("lrcmux", hang), FakeProvider("betterlyrics", hang)),
+                hedgeDelayMs = 20L,
+                overallTimeoutMs = 300L,
+                executor = executor,
+            )
+
+            val (outcome, tookMs) = timed { fetch(repo) }
+
+            assertEquals(FetchOutcome.Failed, outcome)
+            assertTrue("expected to give up near 300ms, took ${tookMs}ms", tookMs < 2_000L)
+        }
+
+    @Test
+    fun `empty from one provider while the other hangs is not cached as no lyrics`() =
+        withHangingProviders { hang, executor ->
+            val repo = LyricsRepository(
+                providers = listOf(FakeProvider("lrcmux") { FetchOutcome.Empty }, FakeProvider("betterlyrics", hang)),
+                hedgeDelayMs = 20L,
+                overallTimeoutMs = 300L,
+                executor = executor,
+            )
+
+            val (outcome, tookMs) = timed { fetch(repo) }
+
+            assertEquals(FetchOutcome.Failed, outcome)
+            assertTrue("expected to give up near 300ms, took ${tookMs}ms", tookMs < 2_000L)
+        }
+
+    @Test
+    fun `lyrics found before the overall deadline are kept even if another provider hangs`() =
+        withHangingProviders { hang, executor ->
+            val repo = LyricsRepository(
+                providers = listOf(FakeProvider("lrcmux", hang), FakeProvider("betterlyrics") { found("from b") }),
+                hedgeDelayMs = 20L,
+                wordUpgradeWaitMs = 20L,
+                overallTimeoutMs = 300L,
+                executor = executor,
+            )
+
+            val (outcome, tookMs) = timed { fetch(repo, preferWordSync = true) }
+
+            assertEquals("betterlyrics", (outcome as FetchOutcome.Found).result.provider)
+            assertTrue("expected an answer well before the deadline, took ${tookMs}ms", tookMs < 2_000L)
+        }
 }
