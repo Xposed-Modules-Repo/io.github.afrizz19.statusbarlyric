@@ -52,13 +52,15 @@ internal object AodLyricOverlay {
 
     private var displayManager: DisplayManager? = null
     private var display: Display? = null
-    private var lastStateCheckMs = Long.MIN_VALUE
+    /** Null until the first check. */
+    private var lastStateCheckMs: Long? = null
     private var dozing = false
     private var loggedState: Int? = null
 
     /** Weak, like [LyricController]'s slots: SystemUI may rebuild its shade window. */
     private var viewRef: WeakReference<TextView>? = null
-    private var lastFindAttemptMs = Long.MIN_VALUE
+    /** Null until the first attempt. */
+    private var lastFindAttemptMs: Long? = null
     private var loggedMissingShade = false
     private var loggedLookupError = false
     private var shownText: String? = null
@@ -73,7 +75,7 @@ internal object AodLyricOverlay {
 
     /** True while the default display is in an AOD state. Re-read at most every [STATE_CHECK_MS]. */
     fun isDozing(nowMs: Long): Boolean {
-        if (nowMs - lastStateCheckMs >= STATE_CHECK_MS) {
+        if (AodPolicy.isDue(nowMs, lastStateCheckMs, STATE_CHECK_MS)) {
             lastStateCheckMs = nowMs
             val state = runCatching { display?.state }.getOrNull() ?: Display.STATE_UNKNOWN
             dozing = AodPolicy.isDozeState(state)
@@ -136,7 +138,7 @@ internal object AodLyricOverlay {
         viewRef = null
         shownText = null
 
-        if (nowMs - lastFindAttemptMs < FIND_RETRY_MS) return null
+        if (!AodPolicy.isDue(nowMs, lastFindAttemptMs, FIND_RETRY_MS)) return null
         lastFindAttemptMs = nowMs
 
         val root = findShadeRoot()

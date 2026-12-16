@@ -24,6 +24,15 @@ internal object AodPolicy {
     fun isDozeState(displayState: Int): Boolean =
         displayState == Display.STATE_DOZE || displayState == Display.STATE_DOZE_SUSPEND
 
+    /**
+     * True when [intervalMs] has passed since [lastMs], or there was no previous run.
+     *
+     * "Never" must be null, not a sentinel such as `Long.MIN_VALUE`: `now - Long.MIN_VALUE`
+     * overflows to a negative number, so the check would never come due.
+     */
+    fun isDue(nowMs: Long, lastMs: Long?, intervalMs: Long): Boolean =
+        lastMs == null || nowMs - lastMs >= intervalMs
+
     /** The text to show on AOD, or null to hide it. */
     fun aodText(enabled: Boolean, dozing: Boolean, line: String?): String? =
         if (enabled && dozing) line?.takeIf { it.isNotBlank() } else null

@@ -21,6 +21,23 @@ class AodPolicyTest {
     }
 
     @Test
+    fun `a check that has never run is due immediately`() {
+        // Regression: "never" used to be Long.MIN_VALUE, and now - Long.MIN_VALUE overflows to a
+        // negative number, so the display state was never read and the AOD lyric never showed.
+        assertTrue(AodPolicy.isDue(nowMs = 0L, lastMs = null, intervalMs = 250L))
+        assertTrue(AodPolicy.isDue(nowMs = 60_000L, lastMs = null, intervalMs = 250L))
+        assertTrue(AodPolicy.isDue(nowMs = 86_400_000L, lastMs = null, intervalMs = 5_000L))
+    }
+
+    @Test
+    fun `a check runs again only once its interval has passed`() {
+        assertFalse(AodPolicy.isDue(nowMs = 60_100L, lastMs = 60_000L, intervalMs = 250L))
+        assertFalse(AodPolicy.isDue(nowMs = 60_249L, lastMs = 60_000L, intervalMs = 250L))
+        assertTrue(AodPolicy.isDue(nowMs = 60_250L, lastMs = 60_000L, intervalMs = 250L))
+        assertTrue(AodPolicy.isDue(nowMs = 90_000L, lastMs = 60_000L, intervalMs = 5_000L))
+    }
+
+    @Test
     fun `AOD text shows only when enabled, dozing and there is a line`() {
         assertEquals("line", AodPolicy.aodText(enabled = true, dozing = true, line = "line"))
         assertNull(AodPolicy.aodText(enabled = false, dozing = true, line = "line"))

@@ -143,6 +143,7 @@ object LyricController {
     private var fetchInFlight = false
     private var lastProviderOrder: String? = null
     private var lastPreferWordSync: Boolean? = null
+    private var lastAodEnabled: Boolean? = null
 
     private var running = false
 
@@ -220,6 +221,11 @@ object LyricController {
         }
         lastProviderOrder = style.providerOrder
         lastPreferWordSync = preferWordSync
+
+        if (style.aodEnabled != lastAodEnabled) {
+            lastAodEnabled = style.aodEnabled
+            HookLog.log("$TAG: AOD lyrics ${if (style.aodEnabled) "enabled" else "disabled"} in settings")
+        }
 
         // The status bar and the (experimental) AOD lyric share one line lookup; each
         // decides on its own whether it shows it.
