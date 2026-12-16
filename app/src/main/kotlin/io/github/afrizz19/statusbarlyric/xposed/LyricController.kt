@@ -166,6 +166,7 @@ object LyricController {
             slots.add(Slot(lyricView, clock))
         }
         if (reader == null) reader = MediaSessionReader(context)
+        AodLyricOverlay.init(context)
         if (keyguardManager == null) {
             keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         }
@@ -220,11 +221,17 @@ object LyricController {
         lastProviderOrder = style.providerOrder
         lastPreferWordSync = preferWordSync
 
-        if (style.hideOnLockScreen && isLockScreenShowing()) {
+        // The status bar and the (experimental) AOD lyric share one line lookup; each
+        // decides on its own whether it shows it.
+        val aodActive = style.aodEnabled && AodLyricOverlay.isDozing(now)
+        val statusBarAllowed = !(style.hideOnLockScreen && isLockScreenShowing())
+
+        if (!statusBarAllowed && !aodActive) {
             // Keep cached lyrics across lock/unlock, force a fresh poll upon unlock.
             lastPollMs = 0L
             render(null)
             clearWordProgressOnSlots()
+            AodLyricOverlay.hide()
             return
         }
 
@@ -243,6 +250,7 @@ object LyricController {
         if (track == null) {
             clearTrack()
             render(null)
+            AodLyricOverlay.hide()
             return
         }
 
@@ -250,6 +258,7 @@ object LyricController {
             // Keep cached lyrics across pauses and brief buffering so resume is instant.
             render(null)
             clearWordProgressOnSlots()
+            AodLyricOverlay.hide()
             return
         }
 
@@ -260,13 +269,22 @@ object LyricController {
             startFetch(track)
         }
 
-        val currentEngine = engine ?: return
+        val currentEngine = engine ?: run {
+            AodLyricOverlay.hide()
+            return
+        }
         val pos = track.estimatedPositionMs(now) + style.syncOffsetMs
         val active = currentEngine.activeLineAt(pos)
         val text = active?.text?.takeIf { it.isNotBlank() }
-        render(text)
-        syncSlotStates(text)
-        pushWordProgress(style, active, pos, track.speed)
+        if (statusBarAllowed) {
+            render(text)
+            syncSlotStates(text)
+            pushWordProgress(style, active, pos, track.speed)
+        } else {
+            render(null)
+            clearWordProgressOnSlots()
+        }
+        AodLyricOverlay.update(AodPolicy.aodText(style.aodEnabled, aodActive, text), style, now)
     }
 
     private fun isLockScreenShowing(): Boolean =

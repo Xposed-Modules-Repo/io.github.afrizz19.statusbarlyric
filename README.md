@@ -41,6 +41,7 @@
 | **Two-row or marquee layout** | Balanced two-row word wrap or horizontal **Marquee long lines** scrolling |
 | **Custom max width** | Adjustable **20% to 80%** screen width cap for Dynamic Islands and camera cutouts |
 | **Disable on lock screen** | Keeps the regular status bar clock visible while the device is locked |
+| **Lyrics on Always-on display** *(experimental)* | Shows the current line on the AOD screen, line by line, with an adjustable position and a small burn-in shift every minute. Off by default; turn it on under **Playback → Experimental** |
 | **Material You settings UI** | Automatic light and dark theme with Android 12+ dynamic color, pinned live status-bar preview (with Dark/Light bar toggle), and Appearance / Playback / Setup tabs |
 | **Full text styling** | Clock-following or custom `#RRGGBB` / `#AARRGGBB` colour, drop shadow, and outline |
 | **Sync offset** | `-1500 ms` to `+1500 ms` (50 ms steps) for Bluetooth or audio pipeline latency |
@@ -115,6 +116,7 @@ Using it on another device or custom ROM? [Share your result in an issue](https:
 - **Position accuracy:** Position is extrapolated between `PlaybackState` samples assuming steady playback speed.
 - **Unsynced tracks:** If neither provider has synced lyrics, or the track is instrumental, no lyric is shown.
 - **BetterLyrics uncached tracks:** BetterLyrics serves cached tracks publicly without an API key, while uncached lookups return HTTP 401 and fall back to `lrcmux`.
+- **Always-on display (experimental):** Works only where System UI draws the AOD (AOSP, Pixel and most custom ROMs). Samsung, MIUI/HyperOS and ColorOS draw AOD in a separate app and are not supported. On some displays the AOD only refreshes occasionally, so a line can change late.
 - **ROM compatibility:** The hook targets `com.android.systemui.statusbar.policy.Clock` and `com.android.systemui.statusbar.views.Clock`. Heavily customized ROMs may need another class added to `ClockInjector.CLOCK_CLASSES`.
 
 ---
