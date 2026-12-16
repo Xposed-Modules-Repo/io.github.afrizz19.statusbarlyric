@@ -20,8 +20,9 @@
 [![Android 11+ (API 30+)](https://img.shields.io/badge/Android-11%2B%20%28API%2030%2B%29-3ddc84?style=for-the-badge&logo=android&logoColor=white)](#requirements)
 [![LSPosed Repo](https://img.shields.io/badge/LSPosed-Repo-blue?style=for-the-badge)](https://github.com/Xposed-Modules-Repo/io.github.afrizz19.statusbarlyric)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=for-the-badge)](#license)
+[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/afrizz19)
 
-[**Download**](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/releases/latest) · [**Features**](#features) · [**Screenshots**](#screenshots) · [**Setup**](#setup) · [**Tested Devices**](#tested-devices--roms) · [**Xposed Repo**](https://github.com/Xposed-Modules-Repo/io.github.afrizz19.statusbarlyric) · [**Report a bug**](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/issues/new)
+[**Download**](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/releases/latest) · [**Features**](#features) · [**Screenshots**](#screenshots) · [**Setup**](#setup) · [**Tested Devices**](#tested-devices--roms) · [**Xposed Repo**](https://github.com/Xposed-Modules-Repo/io.github.afrizz19.statusbarlyric) · [**Report a bug**](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/issues/new) · [**Support**](#support)
 
 </div>
 
@@ -211,6 +212,12 @@ This project is under active development and pull requests are welcome. If you r
 - **Missing or wrong lyrics:** song title, artist, and which lyrics source order you selected
 
 To contribute code: fork the repo, create a branch, run `./gradlew testDebugUnitTest lintDebug`, and open a pull request.
+
+## Support
+
+Status Bar Lyric is free and open source, and always will be. If it brightens your status bar and you'd like to support its development, you can [buy me a coffee on Ko-fi](https://ko-fi.com/afrizz19). Starring the repo and reporting bugs help a lot too.
+
+[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20development-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/afrizz19)
 
 ## License
 

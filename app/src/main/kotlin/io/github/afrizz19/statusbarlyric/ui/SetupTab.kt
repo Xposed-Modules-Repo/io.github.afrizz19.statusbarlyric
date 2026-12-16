@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -44,6 +45,7 @@ import kotlinx.coroutines.withContext
 private const val AUTHOR_NAME = "Afrizz19"
 private const val AUTHOR_URL = "https://github.com/afrizz19"
 private const val REPO_URL = "https://github.com/afrizz19/io.github.afrizz19.statusbarlyric"
+private const val KOFI_URL = "https://ko-fi.com/afrizz19"
 
 @Composable
 fun SetupTab(active: Boolean = LyricPrefs.sharedWithHook) {
@@ -309,6 +311,15 @@ private fun AppFooter() {
                 Text("Source code")
             }
         }
+        FilledTonalButton(onClick = { runCatching { uriHandler.openUri(KOFI_URL) } }) {
+            Text("Support on Ko-fi")
+        }
+        Text(
+            text = "Free and open source. Tips help keep it maintained.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
         Text(
             text = "v${BuildConfig.VERSION_NAME} (GPL-3.0)",
             style = MaterialTheme.typography.bodySmall,
