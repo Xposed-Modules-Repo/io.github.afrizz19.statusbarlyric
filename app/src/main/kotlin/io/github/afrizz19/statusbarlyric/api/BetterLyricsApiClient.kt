@@ -4,9 +4,7 @@ import android.util.Log
 import androidx.core.net.toUri
 import io.github.afrizz19.statusbarlyric.BuildConfig
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * Client for the public BetterLyrics API.
@@ -18,7 +16,8 @@ import java.net.URL
  * That is reported as [FetchOutcome.Failed] (never cached as "no lyrics"), so the
  * controller's retry cooldown applies.
  *
- * Framework-only ([HttpURLConnection] and [org.json]) because this runs inside SystemUI.
+ * Framework-only ([HttpURLConnection] through [BoundedHttp], and [org.json]) because this
+ * runs inside SystemUI. [BoundedHttp] also caps the response size and the request's total time.
  * [fetch] blocks — call it off the main thread.
  */
 class BetterLyricsApiClient(
@@ -43,24 +42,26 @@ class BetterLyricsApiClient(
         if (album.isNotBlank()) builder.appendQueryParameter("al", album)
         if (durationMs > 0) builder.appendQueryParameter("d", (durationMs / 1000).toString())
 
-        var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(builder.build().toString()).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", USER_AGENT)
-            }
+            // Size- and time-capped: this runs inside SystemUI, see [BoundedHttp].
+            val response = BoundedHttp.get(
+                url = builder.build().toString(),
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "User-Agent" to USER_AGENT,
+                ),
+                connectTimeoutMs = CONNECT_TIMEOUT_MS,
+                readTimeoutMs = READ_TIMEOUT_MS,
+            )
 
-            when (val code = conn.responseCode) {
-                HttpURLConnection.HTTP_OK -> AttemptResult(parseResponse(readCapped(conn)))
+            when (val code = response.code) {
+                HttpURLConnection.HTTP_OK -> AttemptResult(parseResponse(response.body))
                 HttpURLConnection.HTTP_NOT_FOUND -> {
                     Log.i(TAG, "betterlyrics 404 (no lyrics) for $artist - $title")
                     AttemptResult(FetchOutcome.Empty)
                 }
                 TOO_MANY_REQUESTS -> {
-                    Log.w(TAG, "betterlyrics rate limited (retry-after=${conn.getHeaderField("Retry-After")})")
+                    Log.w(TAG, "betterlyrics rate limited (retry-after=${response.retryAfter})")
                     AttemptResult(FetchOutcome.Failed, rateLimited = true)
                 }
                 else -> {
@@ -71,24 +72,7 @@ class BetterLyricsApiClient(
         } catch (t: Throwable) {
             Log.w(TAG, "betterlyrics fetch failed for $artist - $title", t)
             AttemptResult(FetchOutcome.Failed)
-        } finally {
-            conn?.disconnect()
         }
-    }
-
-    /** Reads the body, or null if it is larger than [MAX_BODY_BYTES] (a sane song is ~100 KB). */
-    private fun readCapped(conn: HttpURLConnection): String? {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8 * 1024)
-        conn.inputStream.use { input ->
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                if (out.size() + n > MAX_BODY_BYTES) return null
-                out.write(buffer, 0, n)
-            }
-        }
-        return out.toString(Charsets.UTF_8.name())
     }
 
     internal data class AttemptResult(
@@ -101,7 +85,6 @@ class BetterLyricsApiClient(
         private const val TOO_MANY_REQUESTS = 429
         private const val CONNECT_TIMEOUT_MS = 4_000
         private const val READ_TIMEOUT_MS = 5_000
-        private const val MAX_BODY_BYTES = 2 * 1024 * 1024
         private const val USER_AGENT = "StatusBarLyric16 (+https://github.com/afrizz19/io.github.afrizz19.statusbarlyric)"
         val DEFAULT_BASE_URL: String = BuildConfig.BETTERLYRICS_BASE_URL
 
