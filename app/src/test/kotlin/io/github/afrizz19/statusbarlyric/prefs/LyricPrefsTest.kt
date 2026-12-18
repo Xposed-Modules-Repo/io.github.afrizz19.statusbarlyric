@@ -76,6 +76,15 @@ class LyricPrefsTest {
     }
 
     @Test
+    fun `landscape overlay is off by default and round-trips`() {
+        assertFalse(LyricPrefs.Style.DEFAULT.landscapeOverlay)
+
+        val prefs = InMemorySharedPreferences()
+        LyricPrefs.save(prefs, LyricPrefs.Style.DEFAULT.copy(landscapeOverlay = true))
+        assertTrue(LyricPrefs.style(prefs).landscapeOverlay)
+    }
+
+    @Test
     fun `parsePackageList normalizes case and splits commas, semicolons, and whitespace`() {
         assertEquals(emptySet<String>(), LyricPrefs.parsePackageList("  , ; \n "))
         assertEquals(

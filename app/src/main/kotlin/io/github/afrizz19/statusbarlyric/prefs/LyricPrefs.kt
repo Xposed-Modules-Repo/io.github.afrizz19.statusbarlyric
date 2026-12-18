@@ -67,6 +67,9 @@ object LyricPrefs {
     /** Vertical centre of the AOD lyric, as a percentage of screen height from the top. */
     const val KEY_AOD_POSITION_PERCENT = "aod_position_percent"
 
+    /** EXPERIMENTAL: in landscape with the status bar hidden, show the line top-left over apps. */
+    const val KEY_LANDSCAPE_OVERLAY = "landscape_overlay_enabled"
+
     /** Sentinel: use whatever colour the status bar clock currently has. */
     const val FOLLOW_CLOCK = 0
 
@@ -200,6 +203,7 @@ object LyricPrefs {
         val providerOrder: String = DEF_PROVIDER_ORDER,
         val aodEnabled: Boolean = false,
         val aodPositionPercent: Int = DEF_AOD_POSITION_PERCENT,
+        val landscapeOverlay: Boolean = false,
     ) {
         companion object {
             val DEFAULT = Style(
@@ -225,6 +229,7 @@ object LyricPrefs {
                 providerOrder = DEF_PROVIDER_ORDER,
                 aodEnabled = false,
                 aodPositionPercent = DEF_AOD_POSITION_PERCENT,
+                landscapeOverlay = false,
             )
         }
     }
@@ -276,6 +281,7 @@ object LyricPrefs {
         aodPositionPercent = clampAodPositionPercent(
             prefs.getInt(KEY_AOD_POSITION_PERCENT, DEF_AOD_POSITION_PERCENT)
         ),
+        landscapeOverlay = prefs.getBoolean(KEY_LANDSCAPE_OVERLAY, false),
     )
 
     fun save(prefs: SharedPreferences, style: Style) {
@@ -302,6 +308,7 @@ object LyricPrefs {
             putString(KEY_PROVIDER_ORDER, style.providerOrder)
             putBoolean(KEY_AOD_ENABLED, style.aodEnabled)
             putInt(KEY_AOD_POSITION_PERCENT, clampAodPositionPercent(style.aodPositionPercent))
+            putBoolean(KEY_LANDSCAPE_OVERLAY, style.landscapeOverlay)
         }
     }
 

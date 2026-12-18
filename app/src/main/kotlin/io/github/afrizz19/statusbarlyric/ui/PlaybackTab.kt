@@ -183,6 +183,17 @@ fun PlaybackTab(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+
+            SettingsDivider()
+
+            SwitchRow(
+                title = "Show lyrics in fullscreen landscape",
+                subtitle = "When a fullscreen app such as a game hides the status bar in landscape, " +
+                    "shows the current line in the top-left corner on a dark box. Taps pass " +
+                    "through to the app. It may appear in your screenshots and screen recordings.",
+                checked = style.landscapeOverlay,
+                onCheckedChange = { onChange(style.copy(landscapeOverlay = it)) },
+            )
         }
     }
 }

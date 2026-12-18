@@ -144,6 +144,7 @@ object LyricController {
     private var lastProviderOrder: String? = null
     private var lastPreferWordSync: Boolean? = null
     private var lastAodEnabled: Boolean? = null
+    private var lastLandscapeOverlay: Boolean? = null
 
     private var running = false
 
@@ -168,6 +169,7 @@ object LyricController {
         }
         if (reader == null) reader = MediaSessionReader(context)
         AodLyricOverlay.init(context)
+        LandscapeLyricOverlay.init(context)
         if (keyguardManager == null) {
             keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         }
@@ -226,6 +228,11 @@ object LyricController {
             lastAodEnabled = style.aodEnabled
             HookLog.log("$TAG: AOD lyrics ${if (style.aodEnabled) "enabled" else "disabled"} in settings")
         }
+        if (style.landscapeOverlay != lastLandscapeOverlay) {
+            lastLandscapeOverlay = style.landscapeOverlay
+            HookLog.log("$TAG: landscape lyrics ${if (style.landscapeOverlay) "enabled" else "disabled"} in settings")
+        }
+        LandscapeLyricOverlay.setEnabled(style.landscapeOverlay)
 
         // The status bar and the (experimental) AOD lyric share one line lookup; each
         // decides on its own whether it shows it.
@@ -237,7 +244,7 @@ object LyricController {
             lastPollMs = 0L
             render(null)
             clearWordProgressOnSlots()
-            AodLyricOverlay.hide()
+            hideExtraLyrics()
             return
         }
 
@@ -256,7 +263,7 @@ object LyricController {
         if (track == null) {
             clearTrack()
             render(null)
-            AodLyricOverlay.hide()
+            hideExtraLyrics()
             return
         }
 
@@ -264,7 +271,7 @@ object LyricController {
             // Keep cached lyrics across pauses and brief buffering so resume is instant.
             render(null)
             clearWordProgressOnSlots()
-            AodLyricOverlay.hide()
+            hideExtraLyrics()
             return
         }
 
@@ -276,7 +283,7 @@ object LyricController {
         }
 
         val currentEngine = engine ?: run {
-            AodLyricOverlay.hide()
+            hideExtraLyrics()
             return
         }
         val pos = track.estimatedPositionMs(now) + style.syncOffsetMs
@@ -291,6 +298,13 @@ object LyricController {
             clearWordProgressOnSlots()
         }
         AodLyricOverlay.update(AodPolicy.aodText(style.aodEnabled, aodActive, text), style, now)
+        LandscapeLyricOverlay.update(text, style, isLocked = ::isLockScreenShowing)
+    }
+
+    /** Hides the AOD and landscape lyrics, which live outside the status bar slots. */
+    private fun hideExtraLyrics() {
+        AodLyricOverlay.hide()
+        LandscapeLyricOverlay.hide()
     }
 
     private fun isLockScreenShowing(): Boolean =
