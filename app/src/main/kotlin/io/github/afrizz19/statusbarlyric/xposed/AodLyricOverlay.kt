@@ -9,7 +9,6 @@ import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
 import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
@@ -37,9 +36,6 @@ internal object AodLyricOverlay {
 
     private const val TAG = ClockInjector.TAG
     private const val TAG_VIEW = "status_bar_lyric_aod"
-
-    /** Title SystemUI gives its notification shade window, which hosts the keyguard and AOD. */
-    private const val SHADE_WINDOW_TITLE = "NotificationShade"
 
     private const val TEXT_SIZE_SP = 18f
     private const val TEXT_COLOR = 0xD9FFFFFF.toInt() // ~85% white: easier on OLED than pure white
@@ -145,7 +141,7 @@ internal object AodLyricOverlay {
         if (root == null) {
             if (!loggedMissingShade) {
                 loggedMissingShade = true
-                HookLog.log("$TAG: AOD lyric: no '$SHADE_WINDOW_TITLE' window found; AOD lyrics unavailable on this ROM")
+                HookLog.log("$TAG: AOD lyric: no '${ShadeWindow.TITLE}' window found; AOD lyrics unavailable on this ROM")
             }
             return null
         }
@@ -189,23 +185,8 @@ internal object AodLyricOverlay {
         translationZ = 1000f
     }
 
-    /**
-     * The root view of SystemUI's notification shade window, found through the process's
-     * own [WindowManager] bookkeeping (SystemUI is a platform app, so the hidden
-     * `WindowManagerGlobal` is reachable).
-     */
     private fun findShadeRoot(): ViewGroup? = try {
-        val globalClass = Class.forName("android.view.WindowManagerGlobal")
-        val global = globalClass.getMethod("getInstance").invoke(null)
-        val lock = globalClass.getDeclaredField("mLock").apply { isAccessible = true }.get(global)
-        val viewsField = globalClass.getDeclaredField("mViews").apply { isAccessible = true }
-        val roots = synchronized(lock!!) {
-            @Suppress("UNCHECKED_CAST")
-            ArrayList(viewsField.get(global) as List<View>)
-        }
-        roots.firstOrNull { root ->
-            (root.layoutParams as? WindowManager.LayoutParams)?.title?.toString() == SHADE_WINDOW_TITLE
-        } as? ViewGroup
+        ShadeWindow.findRoot()
     } catch (t: Throwable) {
         if (!loggedLookupError) {
             loggedLookupError = true

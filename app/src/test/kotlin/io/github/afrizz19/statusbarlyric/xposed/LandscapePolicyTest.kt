@@ -12,6 +12,7 @@ class LandscapePolicyTest {
         enabled: Boolean = true,
         landscape: Boolean = true,
         statusBarVisible: Boolean = false,
+        shadeOpen: Boolean = false,
         locked: Boolean = false,
         line: String? = "line",
         onLockAsked: () -> Unit = {},
@@ -19,6 +20,7 @@ class LandscapePolicyTest {
         enabled = enabled,
         landscape = landscape,
         statusBarVisible = statusBarVisible,
+        shadeOpen = shadeOpen,
         isLocked = {
             onLockAsked()
             locked
@@ -41,6 +43,13 @@ class LandscapePolicyTest {
     }
 
     @Test
+    fun `hidden while the notification shade is pulled down, back once it closes`() {
+        // The overlay window sits above the shade, so it would cover notifications otherwise.
+        assertNull(text(shadeOpen = true))
+        assertEquals("line", text(shadeOpen = false))
+    }
+
+    @Test
     fun `hidden when there is no line to show`() {
         assertNull(text(line = null))
         assertNull(text(line = "  "))
@@ -51,6 +60,7 @@ class LandscapePolicyTest {
         // Asking is a binder call, made at most every 100 ms tick, so skip it when it can't matter.
         var asked = false
         text(statusBarVisible = true, onLockAsked = { asked = true })
+        text(shadeOpen = true, onLockAsked = { asked = true })
         text(landscape = false, onLockAsked = { asked = true })
         text(enabled = false, onLockAsked = { asked = true })
         text(line = null, onLockAsked = { asked = true })

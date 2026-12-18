@@ -6,17 +6,20 @@ import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.Log
 import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
 import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
+import java.lang.ref.WeakReference
 
 /**
  * EXPERIMENTAL: in landscape, while a fullscreen app (a game, say) hides the status bar,
@@ -49,6 +52,7 @@ internal object LandscapeLyricOverlay {
     private const val BOX_RADIUS_DP = 12f
     private const val BOX_COLOR = 0x99000000.toInt() // 60% black
     private const val MAX_WIDTH_FRACTION = 0.45f
+    private const val SHADE_FIND_RETRY_MS = 5_000L
 
     private var appContext: Context? = null
     private var windowManager: WindowManager? = null
@@ -65,6 +69,12 @@ internal object LandscapeLyricOverlay {
     private var shownText: String? = null
     private var shownColor = 0
 
+    /** Weak: SystemUI may rebuild its shade window. Null until found. */
+    private var shadeRef: WeakReference<ViewGroup>? = null
+    /** Null until the first attempt. */
+    private var lastShadeFindMs: Long? = null
+    private var loggedShadeLookup = false
+
     fun init(context: Context) {
         if (appContext == null) appContext = context
     }
@@ -79,12 +89,14 @@ internal object LandscapeLyricOverlay {
         val r = root ?: return
         val b = box ?: return
         val landscape = r.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        logStateOnce(landscape)
+        val shadeOpen = isShadeOpen()
+        logStateOnce(landscape, shadeOpen)
 
         val text = LandscapePolicy.overlayText(
             enabled = style.landscapeOverlay,
             landscape = landscape,
             statusBarVisible = statusBarVisible,
+            shadeOpen = shadeOpen,
             // A binder call, so only asked once everything else says "show".
             isLocked = isLocked,
             line = line,
@@ -111,8 +123,43 @@ internal object LandscapeLyricOverlay {
         shownText = null
     }
 
-    private fun logStateOnce(landscape: Boolean) {
-        val state = "landscape=$landscape statusBarVisible=$statusBarVisible"
+    /**
+     * True while the notification shade is pulled down. Our window sits above the shade, so
+     * without this the box would cover notifications and quick settings. If the shade window
+     * can't be found the answer is false and the overlay behaves as before.
+     */
+    private fun isShadeOpen(): Boolean {
+        val shade = shadeRef?.get()?.takeIf { it.isAttachedToWindow } ?: findShade() ?: return false
+        return ShadeWindow.isShowing(shade)
+    }
+
+    private fun findShade(): ViewGroup? {
+        shadeRef = null
+        val now = SystemClock.uptimeMillis()
+        if (!AodPolicy.isDue(now, lastShadeFindMs, SHADE_FIND_RETRY_MS)) return null
+        lastShadeFindMs = now
+        val shade = try {
+            ShadeWindow.findRoot()
+        } catch (t: Throwable) {
+            if (!loggedShadeLookup) {
+                loggedShadeLookup = true
+                HookLog.log("$TAG: landscape overlay: shade lookup failed: ${Log.getStackTraceString(t)}")
+            }
+            return null
+        }
+        if (shade == null) {
+            if (!loggedShadeLookup) {
+                loggedShadeLookup = true
+                HookLog.log("$TAG: landscape overlay: no '${ShadeWindow.TITLE}' window found; it stays over the pulled-down shade")
+            }
+            return null
+        }
+        shadeRef = WeakReference(shade)
+        return shade
+    }
+
+    private fun logStateOnce(landscape: Boolean, shadeOpen: Boolean) {
+        val state = "landscape=$landscape statusBarVisible=$statusBarVisible shadeOpen=$shadeOpen"
         if (state != loggedState) {
             loggedState = state
             HookLog.log("$TAG: landscape overlay: $state")
@@ -170,6 +217,8 @@ internal object LandscapeLyricOverlay {
         loggedState = null
         statusBarVisible = true
         appliedPadding = null
+        shadeRef = null
+        lastShadeFindMs = null
         HookLog.log("$TAG: landscape overlay window removed")
     }
 

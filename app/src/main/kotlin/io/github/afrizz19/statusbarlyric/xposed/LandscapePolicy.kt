@@ -16,17 +16,19 @@ internal object LandscapePolicy {
      *
      * Only in landscape and only while the status bar is hidden (a fullscreen game or app):
      * whenever the status bar is visible the lyric is already in it, in place of the clock.
-     * Never over the lock screen.
+     * Hidden while the notification shade is pulled down, so it never covers notifications
+     * or quick settings, and back as soon as the shade closes. Never over the lock screen.
      */
     fun overlayText(
         enabled: Boolean,
         landscape: Boolean,
         statusBarVisible: Boolean,
+        shadeOpen: Boolean,
         isLocked: () -> Boolean,
         line: String?,
     ): String? {
         val text = line?.takeIf { it.isNotBlank() } ?: return null
-        if (!enabled || !landscape || statusBarVisible) return null
+        if (!enabled || !landscape || statusBarVisible || shadeOpen) return null
         return if (isLocked()) null else text
     }
 
