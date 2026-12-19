@@ -19,6 +19,8 @@ class SystemUiLyricHook : IXposedHookLoadPackage {
         if (lpparam.packageName != ClockInjector.SYSTEM_UI) return
         HookLog.setSink { msg -> XposedBridge.log(msg) }
 
+        hookTransientStatusBar(lpparam.classLoader)
+
         val clockClass = ClockInjector.CLOCK_CLASSES.firstNotNullOfOrNull {
             XposedHelpers.findClassIfExists(it, lpparam.classLoader)
         }
@@ -46,5 +48,23 @@ class SystemUiLyricHook : IXposedHookLoadPackage {
                 }
             },
         )
+    }
+
+    /** Feeds [TransientStatusBar]; failures only affect the landscape overlay. */
+    private fun hookTransientStatusBar(classLoader: ClassLoader) {
+        for (method in TransientStatusBar.methods(classLoader)) {
+            runCatching {
+                XposedBridge.hookMethod(
+                    method,
+                    object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            TransientStatusBar.onCall(method.name, param.args.toList())
+                        }
+                    },
+                )
+            }.onFailure {
+                HookLog.log("${ClockInjector.TAG}: hooking ${method.name} failed: ${Log.getStackTraceString(it)}")
+            }
+        }
     }
 }

@@ -4,6 +4,7 @@ import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LandscapePolicyTest {
@@ -83,5 +84,33 @@ class LandscapePolicyTest {
         assertEquals(36, LandscapePolicy.edgeOffsetPx(cutoutInsetPx = 0, marginPx = 36))
         assertEquals(156, LandscapePolicy.edgeOffsetPx(cutoutInsetPx = 120, marginPx = 36))
         assertEquals(36, LandscapePolicy.edgeOffsetPx(cutoutInsetPx = -5, marginPx = 36))
+    }
+
+    @Test
+    fun `status bar type is read from both transient argument forms`() {
+        // Android 13+: an insets type mask; statusBars() is bit 0, navigationBars() bit 1.
+        assertTrue(LandscapePolicy.includesStatusBar(1))
+        assertTrue(LandscapePolicy.includesStatusBar(1 or 2))
+        assertFalse(LandscapePolicy.includesStatusBar(2))
+        // Android 12: an array of internal types; ITYPE_STATUS_BAR is 0, nav bar is 1.
+        assertTrue(LandscapePolicy.includesStatusBar(intArrayOf(1, 0)))
+        assertFalse(LandscapePolicy.includesStatusBar(intArrayOf(1)))
+        assertFalse(LandscapePolicy.includesStatusBar(null))
+        assertFalse(LandscapePolicy.includesStatusBar("1"))
+    }
+
+    @Test
+    fun `swiped-in status bar counts as showing until hidden or the safety limit`() {
+        assertFalse(LandscapePolicy.transientShowing(shownAtMs = null, nowMs = 5_000))
+        assertTrue(LandscapePolicy.transientShowing(shownAtMs = 1_000, nowMs = 1_000))
+        assertTrue(LandscapePolicy.transientShowing(shownAtMs = 1_000, nowMs = 4_000))
+        assertFalse(
+            LandscapePolicy.transientShowing(
+                shownAtMs = 1_000,
+                nowMs = 1_000 + LandscapePolicy.TRANSIENT_MAX_MS,
+            ),
+        )
+        // A clock that went backwards never pins the overlay hidden.
+        assertFalse(LandscapePolicy.transientShowing(shownAtMs = 5_000, nowMs = 1_000))
     }
 }

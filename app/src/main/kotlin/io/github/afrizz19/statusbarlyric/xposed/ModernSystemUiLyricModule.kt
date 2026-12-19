@@ -34,6 +34,8 @@ class ModernSystemUiLyricModule : XposedModule() {
                 }
         }
 
+        hookTransientStatusBar(param.classLoader)
+
         val clockClass = ClockInjector.CLOCK_CLASSES.firstNotNullOfOrNull { name ->
             runCatching { Class.forName(name, false, param.classLoader) }.getOrNull()
         }
@@ -57,6 +59,21 @@ class ModernSystemUiLyricModule : XposedModule() {
                 HookLog.log("${ClockInjector.TAG}: attach failed: ${Log.getStackTraceString(t)}")
             }
             result
+        }
+    }
+
+    /** Feeds [TransientStatusBar]; failures only affect the landscape overlay. */
+    private fun hookTransientStatusBar(classLoader: ClassLoader) {
+        for (method in TransientStatusBar.methods(classLoader)) {
+            runCatching {
+                hook(method).intercept { chain ->
+                    val result = chain.proceed()
+                    TransientStatusBar.onCall(method.name, chain.args)
+                    result
+                }
+            }.onFailure {
+                HookLog.log("${ClockInjector.TAG}: hooking ${method.name} failed: ${Log.getStackTraceString(it)}")
+            }
         }
     }
 

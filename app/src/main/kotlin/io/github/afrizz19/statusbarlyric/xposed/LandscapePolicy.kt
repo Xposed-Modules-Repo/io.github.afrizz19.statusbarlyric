@@ -57,4 +57,30 @@ internal object LandscapePolicy {
      */
     fun edgeOffsetPx(cutoutInsetPx: Int, marginPx: Int): Int =
         maxOf(cutoutInsetPx, 0) + marginPx
+
+    /** `WindowInsets.Type.statusBars()` (Android 11+). */
+    private const val STATUS_BARS_TYPE = 1
+    /** `InsetsState.ITYPE_STATUS_BAR`, used in the `int[]` form on Android 12. */
+    private const val ITYPE_STATUS_BAR = 0
+
+    /**
+     * Whether the `types` argument of `CommandQueue.showTransient` / `abortTransient` covers
+     * the status bar: an insets type mask on Android 13+, an array of internal types on 12.
+     */
+    fun includesStatusBar(types: Any?): Boolean = when (types) {
+        is Int -> types and STATUS_BARS_TYPE != 0
+        is IntArray -> ITYPE_STATUS_BAR in types
+        else -> false
+    }
+
+    /**
+     * Longest the swiped-in status bar is taken to stay up. It normally hides by itself after
+     * about 3 seconds and SystemUI is told; this only stops the overlay from staying hidden
+     * if that message were ever missed.
+     */
+    const val TRANSIENT_MAX_MS = 10_000L
+
+    /** True while a status bar shown at [shownAtMs] (null: hidden again) is still up. */
+    fun transientShowing(shownAtMs: Long?, nowMs: Long, maxMs: Long = TRANSIENT_MAX_MS): Boolean =
+        shownAtMs != null && nowMs - shownAtMs in 0 until maxMs
 }

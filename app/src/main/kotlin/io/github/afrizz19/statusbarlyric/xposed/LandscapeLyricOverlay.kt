@@ -90,12 +90,14 @@ internal object LandscapeLyricOverlay {
         val b = box ?: return
         val landscape = r.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val shadeOpen = isShadeOpen()
-        logStateOnce(landscape, shadeOpen)
+        // The status bar a swipe brings back is hidden from our insets; SystemUI is told instead.
+        val transient = TransientStatusBar.isShowing()
+        logStateOnce(landscape, shadeOpen, transient)
 
         val text = LandscapePolicy.overlayText(
             enabled = style.landscapeOverlay,
             landscape = landscape,
-            statusBarVisible = statusBarVisible,
+            statusBarVisible = statusBarVisible || transient,
             shadeOpen = shadeOpen,
             // A binder call, so only asked once everything else says "show".
             isLocked = isLocked,
@@ -158,8 +160,9 @@ internal object LandscapeLyricOverlay {
         return shade
     }
 
-    private fun logStateOnce(landscape: Boolean, shadeOpen: Boolean) {
-        val state = "landscape=$landscape statusBarVisible=$statusBarVisible shadeOpen=$shadeOpen"
+    private fun logStateOnce(landscape: Boolean, shadeOpen: Boolean, transient: Boolean) {
+        val state = "landscape=$landscape statusBarVisible=$statusBarVisible " +
+            "swipedStatusBar=$transient shadeOpen=$shadeOpen"
         if (state != loggedState) {
             loggedState = state
             HookLog.log("$TAG: landscape overlay: $state")
