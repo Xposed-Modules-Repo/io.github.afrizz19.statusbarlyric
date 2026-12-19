@@ -3,11 +3,16 @@ package io.github.afrizz19.statusbarlyric.xposed
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.graphics.text.LineBreaker
 import android.hardware.display.DisplayManager
 import android.os.SystemClock
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Display
@@ -18,6 +23,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import io.github.afrizz19.statusbarlyric.api.TimedWord
 import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
 import java.lang.ref.WeakReference
 
@@ -67,6 +73,8 @@ internal object LandscapeLyricOverlay {
     private var loggedState: String? = null
 
     private var shownText: String? = null
+    /** Characters of [shownText] currently visible (word-by-word reveal). */
+    private var shownChars = -1
     private var shownColor = 0
 
     /** Weak: SystemUI may rebuild its shade window. Null until found. */
@@ -84,8 +92,18 @@ internal object LandscapeLyricOverlay {
         if (enabled) ensureWindow() else removeWindow()
     }
 
-    /** Shows [line] top-left when the screen is landscape and the status bar is hidden. */
-    fun update(line: String?, style: LyricPrefs.Style, isLocked: () -> Boolean) {
+    /**
+     * Shows [line] top-left when the screen is landscape and the status bar is hidden.
+     * With word-by-word on, only the words of [words] that have started by [positionMs]
+     * are visible.
+     */
+    fun update(
+        line: String?,
+        words: List<TimedWord>?,
+        positionMs: Long,
+        style: LyricPrefs.Style,
+        isLocked: () -> Boolean,
+    ) {
         val r = root ?: return
         val b = box ?: return
         val landscape = r.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -112,17 +130,46 @@ internal object LandscapeLyricOverlay {
             shownColor = color
             b.setTextColor(color)
         }
-        if (text != shownText) {
+        val chars = if (style.landscapeWord) {
+            LandscapePolicy.revealedChars(text, words, positionMs)
+        } else {
+            text.length
+        }
+        if (chars == 0) {
+            // Nothing sung yet: no empty box.
+            hide()
+            return
+        }
+        if (text != shownText || chars != shownChars) {
             shownText = text
-            b.text = text
+            shownChars = chars
+            b.text = revealed(text, chars)
         }
         if (b.visibility != View.VISIBLE) b.visibility = View.VISIBLE
+    }
+
+    /**
+     * [text] with everything after the first [chars] characters drawn transparent: the
+     * hidden words keep their place, so the box keeps its size and the words don't move
+     * as more of the line appears.
+     */
+    private fun revealed(text: String, chars: Int): CharSequence {
+        if (chars >= text.length) return text
+        return SpannableString(text).apply {
+            setSpan(
+                ForegroundColorSpan(Color.TRANSPARENT),
+                chars,
+                text.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
     }
 
     fun hide() {
         val b = box ?: return
         if (b.visibility != View.GONE) b.visibility = View.GONE
         shownText = null
+        shownChars = -1
     }
 
     /**
@@ -216,6 +263,7 @@ internal object LandscapeLyricOverlay {
         box = null
         windowManager = null
         shownText = null
+        shownChars = -1
         shownColor = 0
         loggedState = null
         statusBarVisible = true
@@ -244,6 +292,8 @@ internal object LandscapeLyricOverlay {
         setTextColor(LandscapePolicy.DEFAULT_TEXT_COLOR)
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
+        // Greedy line breaks, so they don't shift as the word-by-word reveal changes spans.
+        breakStrategy = LineBreaker.BREAK_STRATEGY_SIMPLE
         maxWidth = (ctx.resources.displayMetrics.widthPixels.coerceAtLeast(
             ctx.resources.displayMetrics.heightPixels,
         ) * MAX_WIDTH_FRACTION).toInt()

@@ -69,6 +69,8 @@ object LyricPrefs {
 
     /** EXPERIMENTAL: in landscape with the status bar hidden, show the line top-left over apps. */
     const val KEY_LANDSCAPE_OVERLAY = "landscape_overlay_enabled"
+    /** EXPERIMENTAL: in that landscape box, reveal each word only as it is sung. */
+    const val KEY_LANDSCAPE_WORD = "landscape_word_enabled"
 
     /** Sentinel: use whatever colour the status bar clock currently has. */
     const val FOLLOW_CLOCK = 0
@@ -204,6 +206,7 @@ object LyricPrefs {
         val aodEnabled: Boolean = false,
         val aodPositionPercent: Int = DEF_AOD_POSITION_PERCENT,
         val landscapeOverlay: Boolean = false,
+        val landscapeWord: Boolean = false,
     ) {
         companion object {
             val DEFAULT = Style(
@@ -230,6 +233,7 @@ object LyricPrefs {
                 aodEnabled = false,
                 aodPositionPercent = DEF_AOD_POSITION_PERCENT,
                 landscapeOverlay = false,
+                landscapeWord = false,
             )
         }
     }
@@ -282,6 +286,7 @@ object LyricPrefs {
             prefs.getInt(KEY_AOD_POSITION_PERCENT, DEF_AOD_POSITION_PERCENT)
         ),
         landscapeOverlay = prefs.getBoolean(KEY_LANDSCAPE_OVERLAY, false),
+        landscapeWord = prefs.getBoolean(KEY_LANDSCAPE_WORD, false),
     )
 
     fun save(prefs: SharedPreferences, style: Style) {
@@ -309,6 +314,7 @@ object LyricPrefs {
             putBoolean(KEY_AOD_ENABLED, style.aodEnabled)
             putInt(KEY_AOD_POSITION_PERCENT, clampAodPositionPercent(style.aodPositionPercent))
             putBoolean(KEY_LANDSCAPE_OVERLAY, style.landscapeOverlay)
+            putBoolean(KEY_LANDSCAPE_WORD, style.landscapeWord)
         }
     }
 

@@ -194,6 +194,17 @@ fun PlaybackTab(
                 checked = style.landscapeOverlay,
                 onCheckedChange = { onChange(style.copy(landscapeOverlay = it)) },
             )
+            if (style.landscapeOverlay) {
+                SettingsDivider()
+                SwitchRow(
+                    title = "Word by word in landscape",
+                    subtitle = "Each word appears in the box as it is sung. Works on songs with " +
+                        "word-synced lyrics; other songs show the whole line. Independent of the " +
+                        "status bar's lyric mode.",
+                    checked = style.landscapeWord,
+                    onCheckedChange = { onChange(style.copy(landscapeWord = it)) },
+                )
+            }
         }
     }
 }

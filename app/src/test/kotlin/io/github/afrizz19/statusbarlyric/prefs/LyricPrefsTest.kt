@@ -85,6 +85,15 @@ class LyricPrefsTest {
     }
 
     @Test
+    fun `landscape word-by-word is off by default and round-trips`() {
+        assertFalse(LyricPrefs.Style.DEFAULT.landscapeWord)
+
+        val prefs = InMemorySharedPreferences()
+        LyricPrefs.save(prefs, LyricPrefs.Style.DEFAULT.copy(landscapeWord = true))
+        assertTrue(LyricPrefs.style(prefs).landscapeWord)
+    }
+
+    @Test
     fun `parsePackageList normalizes case and splits commas, semicolons, and whitespace`() {
         assertEquals(emptySet<String>(), LyricPrefs.parsePackageList("  , ; \n "))
         assertEquals(

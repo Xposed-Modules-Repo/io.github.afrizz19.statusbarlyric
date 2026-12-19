@@ -206,7 +206,7 @@ object LyricController {
         val now = SystemClock.elapsedRealtime()
         val style = applyStyle()
 
-        val preferWordSync = style.mode == LyricPrefs.MODE_WORD
+        val preferWordSync = wantsWordSync(style)
         if (
             lastProviderOrder != null &&
             (style.providerOrder != lastProviderOrder || preferWordSync != lastPreferWordSync)
@@ -298,8 +298,21 @@ object LyricController {
             clearWordProgressOnSlots()
         }
         AodLyricOverlay.update(AodPolicy.aodText(style.aodEnabled, aodActive, text), style, now)
-        LandscapeLyricOverlay.update(text, style, isLocked = ::isLockScreenShowing)
+        LandscapeLyricOverlay.update(
+            line = text,
+            words = active?.words,
+            positionMs = pos,
+            style = style,
+            isLocked = ::isLockScreenShowing,
+        )
     }
+
+    /**
+     * Whether to ask providers for word timings: for the status bar's word mode, and for the
+     * landscape box's word-by-word reveal.
+     */
+    private fun wantsWordSync(style: LyricPrefs.Style): Boolean =
+        style.mode == LyricPrefs.MODE_WORD || (style.landscapeOverlay && style.landscapeWord)
 
     /** Hides the AOD and landscape lyrics, which live outside the status bar slots. */
     private fun hideExtraLyrics() {
@@ -387,7 +400,7 @@ object LyricController {
         val durationMs = track.durationMs
         val style = HookPrefs.style(SystemClock.uptimeMillis())
         val providerOrder = style.providerOrder
-        val preferWordSync = style.mode == LyricPrefs.MODE_WORD
+        val preferWordSync = wantsWordSync(style)
 
         io.execute {
             val outcome = repo.fetchLyricsOutcome(

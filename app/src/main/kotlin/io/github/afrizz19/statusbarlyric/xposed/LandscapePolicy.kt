@@ -1,5 +1,6 @@
 package io.github.afrizz19.statusbarlyric.xposed
 
+import io.github.afrizz19.statusbarlyric.api.TimedWord
 import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
 
 /**
@@ -83,4 +84,25 @@ internal object LandscapePolicy {
     /** True while a status bar shown at [shownAtMs] (null: hidden again) is still up. */
     fun transientShowing(shownAtMs: Long?, nowMs: Long, maxMs: Long = TRANSIENT_MAX_MS): Boolean =
         shownAtMs != null && nowMs - shownAtMs in 0 until maxMs
+
+    /**
+     * Word-by-word reveal: how many characters of [text], from the start, to show at
+     * [positionMs]. Each word appears whole as soon as it starts and the rest of the line
+     * stays hidden, so 0 means nothing has been sung yet.
+     *
+     * Falls back to the whole line when there is no word data, or when the word texts
+     * don't join back into [text] (so the offsets can't be trusted).
+     */
+    fun revealedChars(text: String, words: List<TimedWord>?, positionMs: Long): Int {
+        if (words.isNullOrEmpty()) return text.length
+        var total = 0
+        var revealed = 0
+        for (w in words) {
+            if (!text.startsWith(w.word, total)) return text.length
+            total += w.word.length
+            if (w.startMs <= positionMs) revealed = total
+        }
+        if (total != text.length) return text.length
+        return revealed
+    }
 }

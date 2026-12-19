@@ -41,7 +41,7 @@
 | **Two-row or marquee layout** | Balanced two-row word wrap or horizontal **Marquee long lines** scrolling |
 | **Custom max width** | Adjustable **20% to 80%** screen width cap for Dynamic Islands and camera cutouts |
 | **Disable on lock screen** | Keeps the regular status bar clock visible while the device is locked |
-| **Lyrics in fullscreen landscape** *(experimental)* | When a fullscreen app such as a game hides the status bar in landscape, shows the current line in the top-left corner on a semi-transparent box. Taps pass through to the app, and it steps aside while you pull down the notification shade. Off by default; turn it on under **Playback → Experimental** |
+| **Lyrics in fullscreen landscape** *(experimental)* | When a fullscreen app such as a game hides the status bar in landscape, shows the current line in the top-left corner on a semi-transparent box. Taps pass through to the app, and it steps aside while you pull down the notification shade. Optionally word by word, with each word appearing as it is sung. Off by default; turn it on under **Playback → Experimental** |
 | **Lyrics on Always-on display** *(experimental)* | Shows the current line on the AOD screen, line by line, with an adjustable position and a small burn-in shift every minute. Off by default; turn it on under **Playback → Experimental** |
 | **Material You settings UI** | Automatic light and dark theme with Android 12+ dynamic color, pinned live status-bar preview (with Dark/Light bar toggle), and Appearance / Playback / Setup tabs |
 | **Full text styling** | Clock-following or custom `#RRGGBB` / `#AARRGGBB` colour, drop shadow, and outline |
