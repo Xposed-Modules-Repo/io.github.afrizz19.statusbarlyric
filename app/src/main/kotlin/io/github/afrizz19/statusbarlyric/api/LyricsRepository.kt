@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
  * Fetches synced lyrics from the [providers], picking the source for each song by itself: they
  * are tried in order until one has lyrics, or word timings when those are wanted.
  *
- * When more than one provider is enabled, uses hedged fallback: if the primary provider
+ * Uses hedged fallback: if the primary provider
  * has not answered within [hedgeDelayMs], the next provider starts in parallel so a
  * stalled upstream never delays lyrics by a full socket timeout.
  *
@@ -52,9 +52,15 @@ class LyricsRepository(
      * lyric-less when nothing could have had it.
      *
      * When [preferWordSync] is true and a provider only returns line-level lyrics, the
-     * repository keeps that result as a fallback and asks later providers for word timings, one
-     * after the other (each bounded by [wordUpgradeWaitMs] so a slow one does not hold up display). If that
-     * leaves a provider without a definitive answer, [FetchOutcome.Found.wordSyncPending] is set.
+     * repository keeps that result as a fallback and asks later providers for word timings in
+     * order. One that is silent for [hedgeDelayMs] is overtaken by the next, and every provider
+     * asked gets [wordUpgradeWaitMs] to answer. If that leaves a provider without a definitive
+     * answer, [FetchOutcome.Found.wordSyncPending] is set.
+     *
+     * @param shownLines line lyrics already on screen, when asking again for word timings only.
+     *        Word lyrics must fit them; without any, they are returned as they are.
+     * @param onLineLyrics called at most once, on the calling thread, with line lyrics that can
+     *        be shown while word timings are still being looked for.
      */
     fun fetchLyricsOutcome(
         artist: String,
@@ -63,12 +69,16 @@ class LyricsRepository(
         durationMs: Long = 0L,
         preferWordSync: Boolean = false,
         wordUpgradeWaitMs: Long = this.wordUpgradeWaitMs,
+        shownLines: List<SyncedLine>? = null,
+        onLineLyrics: (LyricsResult) -> Unit = {},
     ): FetchOutcome {
         if (providers.isEmpty()) return FetchOutcome.Empty
         if (providers.size == 1) {
             return fetchSingle(providers[0], artist, title, album, durationMs)
         }
-        return fetchHedged(providers, artist, title, album, durationMs, preferWordSync, wordUpgradeWaitMs)
+        return fetchHedged(
+            providers, artist, title, album, durationMs, preferWordSync, wordUpgradeWaitMs, shownLines, onLineLyrics,
+        )
     }
 
     private fun fetchHedged(
@@ -79,6 +89,8 @@ class LyricsRepository(
         durationMs: Long,
         preferWordSync: Boolean,
         wordUpgradeWaitMs: Long,
+        shownLines: List<SyncedLine>?,
+        onLineLyrics: (LyricsResult) -> Unit,
     ): FetchOutcome {
         val completion = ExecutorCompletionService<IndexedOutcome>(executor)
         val futures = arrayOfNulls<Future<IndexedOutcome>>(selected.size)
@@ -99,6 +111,17 @@ class LyricsRepository(
         val overallDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(overallTimeoutMs)
         var nextHedgeAtNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(hedgeDelayMs)
         var upgradeDeadlineNs: Long? = null
+        var handedOver = shownLines != null
+
+        /** Asks the next provider now, giving it the full time to answer. */
+        fun askNext() {
+            launchNext()
+            val nowNs = System.nanoTime()
+            nextHedgeAtNs = nowNs + TimeUnit.MILLISECONDS.toNanos(hedgeDelayMs)
+            if (upgradeDeadlineNs != null) {
+                upgradeDeadlineNs = nowNs + TimeUnit.MILLISECONDS.toNanos(wordUpgradeWaitMs)
+            }
+        }
 
         try {
             while (completed < selected.size) {
@@ -107,14 +130,13 @@ class LyricsRepository(
                 // Launch next provider if the previous one has been silent past hedgeDelayMs.
                 if (launched < selected.size && nowNs >= nextHedgeAtNs) {
                     Log.i(TAG, "${selected[launched - 1].id} slow for $artist - $title, hedging with ${selected[launched].id}")
-                    launchNext()
-                    nextHedgeAtNs = nowNs + TimeUnit.MILLISECONDS.toNanos(hedgeDelayMs)
+                    askNext()
                 }
 
                 // Compute how long to wait for the next completion before either hedging or
                 // returning a line-level fallback.
                 val waitNs = computeNextWaitNs(
-                    nowNs = nowNs,
+                    nowNs = System.nanoTime(),
                     hasMoreToLaunch = launched < selected.size,
                     nextHedgeAtNs = nextHedgeAtNs,
                     upgradeDeadlineNs = upgradeDeadlineNs,
@@ -125,7 +147,7 @@ class LyricsRepository(
 
                 if (future == null) {
                     val afterNs = System.nanoTime()
-                    if (upgradeDeadlineNs != null && afterNs >= upgradeDeadlineNs) {
+                    if (upgradeDeadlineNs?.let { afterNs >= it } == true) {
                         break
                     }
                     if (afterNs >= overallDeadlineNs) {
@@ -151,33 +173,35 @@ class LyricsRepository(
                             return outcome
                         }
                         if (isWord) {
-                            val primaryFound = firstEarlierFound(outcomes, item.index)
-                            if (primaryFound == null || isConsistentWordUpgrade(primaryFound.result, outcome.result)) {
+                            val base = shownLines ?: firstEarlierFound(outcomes, item.index)?.result?.lines
+                            if (base == null || isConsistentWordUpgrade(base, outcome.result.lines)) {
                                 // Either no earlier provider answered yet (hedged fast-path) or the
-                                // word-timed upgrade is consistent with the primary provider's lyrics.
+                                // word-timed upgrade is consistent with the lyrics it replaces.
                                 return outcome
                             }
                             Log.i(
                                 TAG,
-                                "Ignoring inconsistent word upgrade from ${selected[item.index].id} for $artist - $title; " +
-                                    "keeping ${primaryFound.result.provider}",
+                                "Ignoring inconsistent word upgrade from ${selected[item.index].id} for $artist - $title",
                             )
+                            if (launched < selected.size) askNext()
                             continue
                         }
+                        if (!handedOver) {
+                            handedOver = true
+                            onLineLyrics(outcome.result)
+                        }
                         // Line-only result in karaoke mode: ask the next provider for word timings
-                        // right away, capped by wordUpgradeWaitMs. One at a time, so the
-                        // order decides between providers that both have them.
+                        // right away, capped by wordUpgradeWaitMs.
+                        if (upgradeDeadlineNs == null) {
+                            upgradeDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wordUpgradeWaitMs)
+                        }
                         if (launched < selected.size) {
                             Log.i(
                                 TAG,
                                 "${selected[item.index].id} only had line lyrics for $artist - $title, " +
                                     "checking next provider for word timings",
                             )
-                            launchNext()
-                            nextHedgeAtNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(hedgeDelayMs)
-                            upgradeDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wordUpgradeWaitMs)
-                        } else if (upgradeDeadlineNs == null) {
-                            upgradeDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wordUpgradeWaitMs)
+                            askNext()
                         }
                     }
                     FetchOutcome.Empty, FetchOutcome.Failed -> {
@@ -185,13 +209,7 @@ class LyricsRepository(
                             Log.i(TAG, "${selected[item.index].id} failed for $artist - $title, trying the next provider")
                         }
                         // Don't wait for hedgeDelayMs if an active provider already gave up.
-                        if (launched < selected.size) {
-                            launchNext()
-                            nextHedgeAtNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(hedgeDelayMs)
-                            if (upgradeDeadlineNs != null) {
-                                upgradeDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wordUpgradeWaitMs)
-                            }
-                        }
+                        if (launched < selected.size) askNext()
                     }
                 }
             }
@@ -201,18 +219,22 @@ class LyricsRepository(
             for (f in futures) f?.cancel(false)
         }
 
+        // Null = still running at the deadline or never started.
+        val unanswered = outcomes.any { it == null || it == FetchOutcome.Failed }
+        if (shownLines != null) {
+            // Fitting word lyrics were returned above, so nothing beats what is on screen.
+            return FetchOutcome.Found(LyricsResult(shownLines, SyncLevel.LINE), wordSyncPending = unanswered)
+        }
+
         val found = outcomes.filterIsInstance<FetchOutcome.Found>()
         if (found.isNotEmpty()) {
             val primary = found.first()
             if (preferWordSync) {
                 found.firstOrNull { candidate ->
                     hasWordSync(candidate.result) &&
-                        (candidate === primary || isConsistentWordUpgrade(primary.result, candidate.result))
+                        (candidate === primary || isConsistentWordUpgrade(primary.result.lines, candidate.result.lines))
                 }?.let { return it }
-                // Null = still running at the deadline or never started.
-                if (outcomes.any { it == null || it == FetchOutcome.Failed }) {
-                    return primary.copy(wordSyncPending = true)
-                }
+                if (unanswered) return primary.copy(wordSyncPending = true)
             }
             return primary
         }
@@ -286,52 +308,57 @@ class LyricsRepository(
         private const val DEFAULT_OVERALL_TIMEOUT_MS = 25_000L
         private const val MAX_WORD_UPGRADE_SHIFT_MS = 6_000L
 
+        /** Lines from the start of each version used to measure the shift between them. */
+        private const val SHIFT_SAMPLE_LINES = 10
+
+        /** How far two providers may differ on a single line of the same recording. */
+        private const val SHIFT_TOLERANCE_MS = 1_500L
+
         /**
-         * Verifies that a secondary provider's word-timed [candidate] actually matches the same
-         * recording as the primary provider's line-timed [base]. Prevents a live cut, radio edit,
+         * Verifies that a provider's word-timed [candidate] actually matches the same recording as
+         * the line-timed [base] it would replace. Prevents a live cut, radio edit,
          * or wrong track match from overwriting accurate studio lyrics just because it has word
          * timestamps.
          */
-        internal fun isConsistentWordUpgrade(base: LyricsResult, candidate: LyricsResult): Boolean {
-            if (base.lines.isEmpty() || candidate.lines.isEmpty()) return false
+        internal fun isConsistentWordUpgrade(base: List<SyncedLine>, candidate: List<SyncedLine>): Boolean {
+            if (base.isEmpty() || candidate.isEmpty()) return false
 
-            if (base.lines.size < 3 || candidate.lines.size < 3) {
-                return kotlin.math.abs(candidate.lines.first().startMs - base.lines.first().startMs) <= MAX_WORD_UPGRADE_SHIFT_MS
+            if (base.size < 3 || candidate.size < 3) {
+                return kotlin.math.abs(candidate.first().startMs - base.first().startMs) <= MAX_WORD_UPGRADE_SHIFT_MS
             }
 
-            val baseSamples = base.lines.asSequence()
-                .map { it.startMs to normalizeForMatch(it.text) }
-                .filter { it.second.isNotEmpty() }
-                .take(10)
-                .toList()
-            val candidateLines = candidate.lines.map { it.startMs to normalizeForMatch(it.text) }
-                .filter { it.second.isNotEmpty() }
-
-            if (baseSamples.isEmpty() || candidateLines.isEmpty()) return false
-
-            val shifts = mutableListOf<Long>()
-            for ((baseStart, baseNorm) in baseSamples) {
-                val baseWords = baseNorm.split(' ').toSet()
-                // Compare with the closest occurrence, not the first: a repeated verse or chorus
-                // would otherwise measure the gap between repeats instead of the timing shift.
-                val shift = candidateLines
-                    .filter { (_, candNorm) ->
-                        candNorm == baseNorm || wordOverlap(baseWords, candNorm.split(' ').toSet()) >= 0.7
-                    }
-                    .minOfOrNull { (candStart, _) -> kotlin.math.abs(candStart - baseStart) }
-                if (shift != null) shifts += shift
-            }
-
-            if (shifts.isEmpty()) {
-                // Both have multi-line lyrics with zero overlapping lines in the opening section:
-                // likely a completely different song or language.
-                return false
-            }
-
-            shifts.sort()
-            val medianShift = shifts[shifts.size / 2]
-            return medianShift <= MAX_WORD_UPGRADE_SHIFT_MS
+            val shiftMs = bestShiftMs(timedTexts(base), timedTexts(candidate))
+            // Null = no line in common: likely a completely different song or language.
+            return shiftMs != null && kotlin.math.abs(shiftMs) <= MAX_WORD_UPGRADE_SHIFT_MS
         }
+
+        /**
+         * How much later [candidate] runs than [base]: the one shift that lines up the most opening
+         * lines of both. Looking at lines one by one does not work when they repeat, because each
+         * then has a match close by even in a recording that is far off.
+         */
+        private fun bestShiftMs(base: List<TimedText>, candidate: List<TimedText>): Long? {
+            // For every opening line, the shifts that would put it on an equal line of the other.
+            val possibleShifts =
+                base.take(SHIFT_SAMPLE_LINES).map { b -> candidate.filter { sameLine(b, it) }.map { it.startMs - b.startMs } } +
+                    candidate.take(SHIFT_SAMPLE_LINES).map { c -> base.filter { sameLine(it, c) }.map { c.startMs - it.startMs } }
+
+            return possibleShifts.flatten().distinct()
+                .sortedBy { kotlin.math.abs(it) } // maxByOrNull keeps the first, so the smallest shift wins a tie.
+                .maxByOrNull { shift ->
+                    possibleShifts.count { line -> line.any { kotlin.math.abs(it - shift) <= SHIFT_TOLERANCE_MS } }
+                }
+        }
+
+        private class TimedText(val startMs: Long, val text: String) {
+            val words: Set<String> = text.split(' ').toSet()
+        }
+
+        private fun timedTexts(lines: List<SyncedLine>): List<TimedText> =
+            lines.map { TimedText(it.startMs, normalizeForMatch(it.text)) }.filter { it.text.isNotEmpty() }
+
+        private fun sameLine(a: TimedText, b: TimedText): Boolean =
+            a.text == b.text || wordOverlap(a.words, b.words) >= 0.7
 
         private fun normalizeForMatch(text: String): String =
             text.lowercase()

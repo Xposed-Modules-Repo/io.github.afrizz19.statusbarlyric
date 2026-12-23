@@ -385,6 +385,143 @@ class LyricsRepositoryTest {
         assertEquals(1, c.calls)
     }
 
+    @Test
+    fun `third provider gets its full wait when the second is silent`() {
+        val repo = LyricsRepository(
+            providers = listOf(
+                FakeProvider("lrcmux") { found("line") },
+                FakeProvider("betterlyrics") {
+                    Thread.sleep(2_000)
+                    FetchOutcome.Empty
+                },
+                FakeProvider("lrclib") {
+                    Thread.sleep(250)
+                    foundWords("word")
+                },
+            ),
+            hedgeDelayMs = 400L,
+            wordUpgradeWaitMs = 500L,
+        )
+
+        assertEquals("lrclib", wordFetch(repo).result.provider)
+    }
+
+    @Test
+    fun `third provider is asked right away when the second has another recording`() {
+        val repo = LyricsRepository(
+            providers = listOf(
+                FakeProvider("lrcmux") { repeatedVerse(offsetMs = 0L, words = false) },
+                FakeProvider("betterlyrics") { repeatedVerse(offsetMs = 40_000L, words = true) },
+                FakeProvider("lrclib") { repeatedVerse(offsetMs = 200L, words = true) },
+            ),
+            hedgeDelayMs = 10_000L,
+            wordUpgradeWaitMs = 500L,
+        )
+
+        assertEquals("lrclib", wordFetch(repo).result.provider)
+    }
+
+    // ---- line lyrics while word timings are looked for ----
+
+    @Test
+    fun `line lyrics are handed over before waiting for word timings`() {
+        val shown = CountDownLatch(1)
+        val shownFirst = java.util.concurrent.atomic.AtomicBoolean()
+        val early = mutableListOf<LyricsResult>()
+        val repo = LyricsRepository(
+            providers = listOf(
+                FakeProvider("lrcmux") { found("line") },
+                FakeProvider("betterlyrics") {
+                    shownFirst.set(shown.await(1, TimeUnit.SECONDS))
+                    foundWords("word")
+                },
+            ),
+            wordUpgradeWaitMs = 5_000L,
+        )
+
+        val outcome = repo.fetchLyricsOutcome(
+            "Artist", "Title", preferWordSync = true,
+            onLineLyrics = {
+                early += it
+                shown.countDown()
+            },
+        ) as FetchOutcome.Found
+
+        assertTrue("line lyrics were held back until the word lyrics arrived", shownFirst.get())
+        assertEquals("line", early.single().lines.single().text)
+        assertEquals("lrcmux", early.single().provider)
+        assertEquals(SyncLevel.WORD, outcome.result.level)
+    }
+
+    @Test
+    fun `nothing is handed over early when the first answer is already final`() {
+        val early = mutableListOf<LyricsResult>()
+        for ((provided, words) in listOf(foundWords("word") to true, found("line") to false)) {
+            LyricsRepository(listOf(FakeProvider("lrcmux") { provided }, FakeProvider("betterlyrics") { found("b") }))
+                .fetchLyricsOutcome("Artist", "Title", preferWordSync = words, onLineLyrics = { early += it })
+        }
+        assertTrue(early.isEmpty())
+    }
+
+    // ---- asking again while line lyrics are shown ----
+
+    private fun retryWith(vararg answers: FetchOutcome): FetchOutcome.Found =
+        LyricsRepository(answers.mapIndexed { i, answer -> FakeProvider("p$i") { answer } }).fetchLyricsOutcome(
+            "Artist", "Title", preferWordSync = true,
+            shownLines = repeatedVerse(offsetMs = 0L, words = false).result.lines,
+        ) as FetchOutcome.Found
+
+    @Test
+    fun `a retry keeps the shown lyrics when the word lyrics are of another recording`() {
+        val live = repeatedVerse(offsetMs = 40_000L, words = true)
+
+        val unsure = retryWith(FetchOutcome.Failed, live)
+        assertEquals(SyncLevel.LINE, unsure.result.level)
+        assertEquals(500L, unsure.result.lines.first().startMs)
+        assertTrue(unsure.wordSyncPending)
+
+        val definitive = retryWith(FetchOutcome.Empty, live)
+        assertEquals(SyncLevel.LINE, definitive.result.level)
+        assertEquals(false, definitive.wordSyncPending)
+    }
+
+    @Test
+    fun `a retry takes word lyrics that fit the shown ones`() {
+        val outcome = retryWith(FetchOutcome.Failed, repeatedVerse(offsetMs = 200L, words = true))
+
+        assertEquals(SyncLevel.WORD, outcome.result.level)
+    }
+
+    // ---- timing check on repetitive songs ----
+
+    /** [texts] sung in turn, one line every 4 s from [startMs]. */
+    private fun chant(startMs: Long, vararg texts: String): FetchOutcome.Found = FetchOutcome.Found(
+        LyricsResult(
+            List(20) { i ->
+                val at = startMs + i * 4_000L
+                val text = texts[i % texts.size]
+                SyncedLine(at, text, at + 2_000L, listOf(TimedWord(text, at, at + 2_000L)))
+            },
+            SyncLevel.WORD,
+        )
+    )
+
+    @Test
+    fun `a shifted recording is rejected however often its lines repeat`() {
+        for (texts in listOf(arrayOf("Hold me now", "Never let go"), arrayOf("Around the world"))) {
+            val shown = chant(60_000L, *texts).result.lines
+            fun levelAt(startMs: Long) = (
+                LyricsRepository(listOf(FakeProvider("a") { chant(startMs, *texts) }, FakeProvider("b") { FetchOutcome.Empty }))
+                    .fetchLyricsOutcome("Artist", "Title", preferWordSync = true, shownLines = shown) as FetchOutcome.Found
+                ).result.level
+
+            for (shiftMs in listOf(-40_000L, -20_000L, -14_000L, 14_000L, 20_000L, 40_000L)) {
+                assertEquals("${texts.size} line(s) shifted $shiftMs ms", SyncLevel.LINE, levelAt(60_000L + shiftMs))
+            }
+            assertEquals(SyncLevel.WORD, levelAt(60_300L))
+        }
+    }
+
     // ---- overall deadline ----
 
     /** Runs [block] with a private pool, so providers left blocked can't starve the shared one. */
