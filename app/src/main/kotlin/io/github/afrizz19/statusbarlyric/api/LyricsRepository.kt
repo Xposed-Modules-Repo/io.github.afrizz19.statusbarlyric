@@ -302,12 +302,14 @@ class LyricsRepository(
             val shifts = mutableListOf<Long>()
             for ((baseStart, baseNorm) in baseSamples) {
                 val baseWords = baseNorm.split(' ').toSet()
-                val match = candidateLines.firstOrNull { (_, candNorm) ->
-                    candNorm == baseNorm || wordOverlap(baseWords, candNorm.split(' ').toSet()) >= 0.7
-                }
-                if (match != null) {
-                    shifts += kotlin.math.abs(match.first - baseStart)
-                }
+                // Compare with the closest occurrence, not the first: a repeated verse or chorus
+                // would otherwise measure the gap between repeats instead of the timing shift.
+                val shift = candidateLines
+                    .filter { (_, candNorm) ->
+                        candNorm == baseNorm || wordOverlap(baseWords, candNorm.split(' ').toSet()) >= 0.7
+                    }
+                    .minOfOrNull { (candStart, _) -> kotlin.math.abs(candStart - baseStart) }
+                if (shift != null) shifts += shift
             }
 
             if (shifts.isEmpty()) {
