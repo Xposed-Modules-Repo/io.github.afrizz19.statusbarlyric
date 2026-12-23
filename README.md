@@ -37,7 +37,7 @@
 | **Synced status-bar lyrics** | Replaces the status bar clock while a line is active and restores it automatically on pause, stop, or Quick Settings expansion |
 | **Line or per-word karaoke mode** | Word-by-word highlighting with an optional frame-rate **Smooth sweep** |
 | **Any music player** | Reads active `MediaSession` metadata directly inside SystemUI, with a toggle to ignore browsers/video apps and a custom blocked-package list |
-| **Dual lyrics providers** | Uses **lrcmux** (`api.lrcmux.dev`) and **BetterLyrics** (`api.betterlyrics.org`) with configurable order, hedged fast fallback, and automatic karaoke word-timing upgrades |
+| **Three lyrics providers** | Uses **lrcmux** (`api.lrcmux.dev`), **BetterLyrics** (`api.betterlyrics.org`) and **LRCLIB** (`lrclib.net`) with configurable order, hedged fast fallback, and automatic karaoke word-timing upgrades |
 | **Two-row or marquee layout** | Balanced two-row word wrap or horizontal **Marquee long lines** scrolling |
 | **Custom max width** | Adjustable **20% to 80%** screen width cap for Dynamic Islands and camera cutouts |
 | **Disable on lock screen** | Keeps the regular status bar clock visible while the device is locked |
@@ -61,7 +61,7 @@
   </tr>
   <tr>
     <td align="center"><b>Appearance &amp; Karaoke</b><br><sub>Live status-bar preview, swatches, smooth sweep</sub></td>
-    <td align="center"><b>Playback &amp; Sources</b><br><sub>Sync offset, dual providers, player filtering</sub></td>
+    <td align="center"><b>Playback &amp; Sources</b><br><sub>Sync offset, lyrics providers, player filtering</sub></td>
   </tr>
 </table>
 </div>
@@ -90,11 +90,12 @@
 <details>
 <summary><b>Using your own lyrics API mirrors</b></summary>
 
-Default base URLs are `https://api.lrcmux.dev` and `https://api.betterlyrics.org`. To override either at build time without editing code, add them to `local.properties`:
+Default base URLs are `https://api.lrcmux.dev`, `https://api.betterlyrics.org` and `https://lrclib.net`. To override any of them at build time without editing code, add them to `local.properties`:
 
 ```properties
 lrcmuxBaseUrl=https://your-lrcmux-mirror.example.com
 betterlyricsBaseUrl=https://your-betterlyrics-mirror.example.com
+lrclibBaseUrl=https://your-lrclib-mirror.example.com
 ```
 
 </details>
@@ -115,8 +116,8 @@ Using it on another device or custom ROM? [Share your result in an issue](https:
 ## Known limitations
 
 - **Position accuracy:** Position is extrapolated between `PlaybackState` samples assuming steady playback speed.
-- **Unsynced tracks:** If neither provider has synced lyrics, or the track is instrumental, no lyric is shown.
-- **BetterLyrics uncached tracks:** BetterLyrics serves cached tracks publicly without an API key, while uncached lookups return HTTP 401 and fall back to `lrcmux`.
+- **Unsynced tracks:** If no provider has synced lyrics, or the track is instrumental, no lyric is shown.
+- **BetterLyrics uncached tracks:** BetterLyrics serves cached tracks publicly without an API key, while uncached lookups return HTTP 401 and fall back to the next provider.
 - **Always-on display (experimental):** Works only where System UI draws the AOD (AOSP, Pixel and most custom ROMs). Samsung, MIUI/HyperOS and ColorOS draw AOD in a separate app and are not supported. On some displays the AOD only refreshes occasionally, so a line can change late.
 - **Fullscreen landscape lyrics (experimental):** The box is a System UI overlay, so it also shows up in screenshots and screen recordings taken while it is visible.
 - **ROM compatibility:** The hook targets `com.android.systemui.statusbar.policy.Clock` and `com.android.systemui.statusbar.views.Clock`. Heavily customized ROMs may need another class added to `ClockInjector.CLOCK_CLASSES`.
@@ -132,7 +133,7 @@ Everything runs **inside the SystemUI process**. SystemUI already holds `MEDIA_C
 
 ```text
                     ┌─────────────────────────── SystemUI process ───────────────────────────┐
- ┌────────────────┐ │  MediaSessionReader -> LyricsRepository (lrcmux / BetterLyrics)       │
+ ┌────────────────┐ │  MediaSessionReader -> LyricsRepository (lrcmux/BetterLyrics/LRCLIB)  │
  │ Any music app  │─┼─> (getActiveSessions)   hedged fallback + TranslationFilter           │
  │ (MediaSession) │ │                         -> LyricSyncEngine -> LyricView (status bar)  │
  └────────────────┘ └────────────────────────────────────────────────────────────────────────┘
@@ -140,7 +141,7 @@ Everything runs **inside the SystemUI process**. SystemUI already holds `MEDIA_C
 
 1. `ModernSystemUiLyricModule` (libxposed API 101+) or `SystemUiLyricHook` (legacy API 93) hooks `Clock.onAttachedToWindow` and delegates to `ClockInjector` to inject a `LyricView` next to the status bar `clock` (and observe `MotionLayout` Quick Settings headers read-only so the QS clock stays intact).
 2. `LyricController` ticks every **100 ms** while `MediaSessionReader` polls active media sessions every **500 ms** (filtering out browsers and video apps via `MediaSessionPolicy`).
-3. On a track change, `LyricsRepository` fetches lyrics off the main thread using a 4-thread daemon pool. If the primary provider does not respond within **1.2 s**, the next provider starts in parallel. In karaoke mode, if the first provider returns only line-level timing, the next provider is checked (capped at **1.5 s**) for word-level timings.
+3. On a track change, `LyricsRepository` fetches lyrics off the main thread using a 4-thread daemon pool. If the primary provider does not respond within **1.2 s**, the next provider starts in parallel. In karaoke mode, while providers return only line-level timing, the next one is checked (each capped at **1.5 s**) for word-level timings.
 4. `LyricSyncEngine` binary-searches the active line for the current extrapolated playback position.
 5. The line renders in place of the clock (or sibling Compose clock view on Android 16/17), and the clock returns automatically on pause, stop, lock screen (if enabled), or Quick Settings expansion.
 
@@ -164,7 +165,8 @@ app/src/main/
     ├── xposed/                  ModernSystemUiLyricModule, SystemUiLyricHook, ClockInjector,
     │                            HookLog, HookPrefs, LyricController, LyricView, SlotPolicy
     ├── api/                     LyricsProvider, LyricsRepository (hedged fallback & word upgrade),
-    │                            LrcMuxApiClient, BetterLyricsApiClient, TtmlParser,
+    │                            LrcMuxApiClient, BetterLyricsApiClient, LrcLibApiClient,
+    │                            TtmlParser, LyricsfileParser,
     │                            LyricsModels, TranslationFilter
     ├── media/                   MediaSessionReader, MediaSessionPolicy, TrackInfo
     ├── prefs/                   LyricPrefs (RemotePreferences + legacy fallback)

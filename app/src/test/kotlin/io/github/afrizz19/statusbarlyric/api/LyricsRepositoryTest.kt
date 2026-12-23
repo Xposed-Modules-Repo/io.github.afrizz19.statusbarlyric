@@ -360,6 +360,83 @@ class LyricsRepositoryTest {
         assertEquals(SyncLevel.LINE, outcome.result.level)
     }
 
+    private fun wordFetch(repo: LyricsRepository, waitMs: Long? = null): FetchOutcome.Found {
+        val order = "betterlyrics,lrcmux"
+        val outcome = if (waitMs == null) {
+            repo.fetchLyricsOutcome("Artist", "Title", providerOrder = order, preferWordSync = true)
+        } else {
+            repo.fetchLyricsOutcome(
+                "Artist", "Title", providerOrder = order, preferWordSync = true, wordUpgradeWaitMs = waitMs,
+            )
+        }
+        return outcome as FetchOutcome.Found
+    }
+
+    @Test
+    fun `line lyrics are marked word pending when the other provider failed`() {
+        val repo = LyricsRepository(
+            listOf(FakeProvider("betterlyrics") { found("line") }, FakeProvider("lrcmux") { FetchOutcome.Failed })
+        )
+
+        assertTrue(wordFetch(repo).wordSyncPending)
+    }
+
+    @Test
+    fun `line lyrics are not word pending when every provider gave a definitive answer`() {
+        for (second in listOf(found("other line"), FetchOutcome.Empty)) {
+            val repo = LyricsRepository(
+                listOf(FakeProvider("betterlyrics") { found("line") }, FakeProvider("lrcmux") { second })
+            )
+            assertEquals(false, wordFetch(repo).wordSyncPending)
+        }
+    }
+
+    @Test
+    fun `slow word lyrics are pending at first and found by a retry that waits longer`() {
+        val repo = LyricsRepository(
+            providers = listOf(
+                FakeProvider("betterlyrics") { found("line") },
+                FakeProvider("lrcmux") {
+                    Thread.sleep(300)
+                    foundWords("word")
+                },
+            ),
+            wordUpgradeWaitMs = 50L,
+        )
+
+        val first = wordFetch(repo)
+        assertEquals(SyncLevel.LINE, first.result.level)
+        assertTrue(first.wordSyncPending)
+
+        val retry = wordFetch(repo, waitMs = 5_000L)
+        assertEquals(SyncLevel.WORD, retry.result.level)
+        assertEquals(false, retry.wordSyncPending)
+    }
+
+    @Test
+    fun `third provider is asked for word timings only when the first two have none`() {
+        val order = "betterlyrics,lrcmux,lrclib"
+        val a = FakeProvider("betterlyrics") { found("line") }
+        val lineOnly = FakeProvider("lrcmux") { found("line") }
+        val worded = FakeProvider("lrcmux") { foundWords("second") }
+        val c = FakeProvider("lrclib") { foundWords("third") }
+
+        val viaThird = fetch(LyricsRepository(listOf(a, lineOnly, c)), order, preferWordSync = true)
+        assertEquals("lrclib", (viaThird as FetchOutcome.Found).result.provider)
+        assertEquals(1, c.calls)
+
+        val viaSecond = fetch(LyricsRepository(listOf(a, worded, c)), order, preferWordSync = true)
+        assertEquals("lrcmux", (viaSecond as FetchOutcome.Found).result.provider)
+        assertEquals(1, c.calls)
+    }
+
+    @Test
+    fun `legacy two-provider orders gain lrclib while single choices stay`() {
+        assertEquals("betterlyrics,lrcmux,lrclib", ProviderOrder.upgradeLegacy("betterlyrics,lrcmux"))
+        assertEquals("lrcmux", ProviderOrder.upgradeLegacy("lrcmux"))
+        assertEquals("lrclib,lrcmux,betterlyrics", ProviderOrder.upgradeLegacy("lrclib,lrcmux,betterlyrics"))
+    }
+
     // ---- overall deadline ----
 
     /** Runs [block] with a private pool, so providers left blocked can't starve the shared one. */

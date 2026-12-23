@@ -36,6 +36,12 @@ android {
             ?: "https://api.betterlyrics.org"
         buildConfigField("String", "BETTERLYRICS_BASE_URL", "\"$betterlyricsBase\"")
 
+        // LRCLIB is the third provider (community lyrics, line and word timing).
+        // Override in local.properties:  lrclibBaseUrl=https://lrclib.net
+        val lrclibBase = localProperties.getProperty("lrclibBaseUrl")
+            ?: "https://lrclib.net"
+        buildConfigField("String", "LRCLIB_BASE_URL", "\"$lrclibBase\"")
+
         // Short commit id, logged by the hook at startup so a log shows exactly which
         // build SystemUI is running (the version name alone doesn't change between builds).
         val gitCommit = runCatching {

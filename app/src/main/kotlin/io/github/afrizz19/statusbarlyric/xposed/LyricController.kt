@@ -11,6 +11,7 @@ import android.widget.TextView
 import androidx.core.view.isVisible
 import io.github.afrizz19.statusbarlyric.api.FetchOutcome
 import io.github.afrizz19.statusbarlyric.api.LyricsRepository
+import io.github.afrizz19.statusbarlyric.api.SyncLevel
 import io.github.afrizz19.statusbarlyric.media.MediaSessionReader
 import io.github.afrizz19.statusbarlyric.media.TrackInfo
 import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
@@ -48,6 +49,9 @@ object LyricController {
     private const val LYRICS_CACHE_SIZE = 10
     private const val RETRY_COOLDOWN_MS = 15_000L
     private const val MAX_FETCH_RETRIES = 2
+
+    /** Line lyrics are already on screen during a word retry, so it can wait for slow providers. */
+    private const val WORD_RETRY_WAIT_MS = 12_000L
     private const val MOTION_LAYOUT_CLASS = "androidx.constraintlayout.motion.widget.MotionLayout"
     private const val COMPOSE_VIEW_CLASS = "androidx.compose.ui.platform.ComposeView"
 
@@ -141,6 +145,7 @@ object LyricController {
     private var failedAtMs = 0L
     private var failedAttempts = 0
     private var fetchInFlight = false
+    private val wordSyncRetry = WordSyncRetry()
     private var lastProviderOrder: String? = null
     private var lastPreferWordSync: Boolean? = null
     private var lastAodEnabled: Boolean? = null
@@ -213,6 +218,7 @@ object LyricController {
         ) {
             HookLog.log("$TAG: lyrics source changed (${style.providerOrder}, word=$preferWordSync), refetching")
             lyricsCache.clear()
+            wordSyncRetry.clear()
             currentTrackKey = null
             engine = null
             failedTrackKey = null
@@ -280,6 +286,9 @@ object LyricController {
             onTrackChanged(track)
         } else if (engine == null && shouldRetryFetch(track.trackKey, now)) {
             startFetch(track)
+        } else if (engine != null && !fetchInFlight && wordSyncRetry.shouldRetry(track.trackKey, now)) {
+            wordSyncRetry.onAttempt()
+            startFetch(track, wordRetry = true)
         }
 
         val currentEngine = engine ?: run {
@@ -368,6 +377,7 @@ object LyricController {
         failedTrackKey = null
         failedAtMs = 0L
         failedAttempts = 0
+        wordSyncRetry.onTrackStarted(SystemClock.elapsedRealtime())
 
         val cached = lyricsCache[track.trackKey]
         if (cached != null) {
@@ -390,7 +400,11 @@ object LyricController {
         return (nowElapsed - failedAtMs) >= RETRY_COOLDOWN_MS
     }
 
-    private fun startFetch(track: TrackInfo) {
+    /**
+     * @param wordRetry line lyrics are already showing and only word timings are wanted: any
+     *        other answer leaves the current lyrics alone.
+     */
+    private fun startFetch(track: TrackInfo, wordRetry: Boolean = false) {
         val token = ++fetchToken
         fetchInFlight = true
         val trackKey = track.trackKey
@@ -403,18 +417,37 @@ object LyricController {
         val preferWordSync = wantsWordSync(style)
 
         io.execute {
-            val outcome = repo.fetchLyricsOutcome(
-                artist = artist,
-                title = title,
-                album = album,
-                durationMs = durationMs,
-                providerOrder = providerOrder,
-                preferWordSync = preferWordSync,
-            )
+            val outcome = if (wordRetry) {
+                repo.fetchLyricsOutcome(
+                    artist = artist,
+                    title = title,
+                    album = album,
+                    durationMs = durationMs,
+                    providerOrder = providerOrder,
+                    preferWordSync = preferWordSync,
+                    wordUpgradeWaitMs = WORD_RETRY_WAIT_MS,
+                )
+            } else {
+                repo.fetchLyricsOutcome(
+                    artist = artist,
+                    title = title,
+                    album = album,
+                    durationMs = durationMs,
+                    providerOrder = providerOrder,
+                    preferWordSync = preferWordSync,
+                )
+            }
             main.post {
                 // A newer track was selected while this fetch was in flight — drop it.
                 if (token != fetchToken) return@post
                 fetchInFlight = false
+
+                if (wordRetry && (outcome as? FetchOutcome.Found)?.result?.level != SyncLevel.WORD) {
+                    val pending = outcome !is FetchOutcome.Found || outcome.wordSyncPending
+                    wordSyncRetry.onResult(trackKey, pending, SystemClock.elapsedRealtime())
+                    HookLog.log("$TAG: still no word timings for $artist - $title (pending=$pending)")
+                    return@post
+                }
 
                 when (outcome) {
                     is FetchOutcome.Found -> {
@@ -424,10 +457,12 @@ object LyricController {
                         engine = loaded
                         failedTrackKey = null
                         failedAttempts = 0
+                        wordSyncRetry.onResult(trackKey, outcome.wordSyncPending, SystemClock.elapsedRealtime())
+                        wordSyncRetry.retainOnly(lyricsCache.keys)
                         HookLog.log(
                             "$TAG: loaded ${result.lines.size} lines for $artist - $title " +
                                 "(level=${result.level} provider=${result.provider ?: "?"} " +
-                                "source=${result.source ?: "?"})"
+                                "source=${result.source ?: "?"} wordPending=${outcome.wordSyncPending})"
                         )
                     }
                     FetchOutcome.Empty -> {

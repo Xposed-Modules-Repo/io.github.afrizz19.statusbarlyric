@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import io.github.afrizz19.statusbarlyric.api.ProviderOrder
 import java.util.Locale
 
 /**
@@ -95,8 +96,8 @@ object LyricPrefs {
     const val DEF_MAX_WIDTH_PERCENT = 62
     const val DEF_IGNORE_VIDEO_APPS = true
 
-    /** lrcmux first, BetterLyrics as the fallback. */
-    const val DEF_PROVIDER_ORDER = "lrcmux,betterlyrics"
+    /** lrcmux first, then BetterLyrics, then LRCLIB. */
+    const val DEF_PROVIDER_ORDER = "lrcmux,betterlyrics,lrclib"
 
     /** Range offered by the offset slider, in ms. */
     const val SYNC_OFFSET_MIN = -1500
@@ -280,7 +281,9 @@ object LyricPrefs {
         hideOnLockScreen = prefs.getBoolean(KEY_HIDE_ON_LOCK_SCREEN, false),
         ignoreVideoApps = prefs.getBoolean(KEY_IGNORE_VIDEO_APPS, DEF_IGNORE_VIDEO_APPS),
         blockedPackagesRaw = prefs.getString(KEY_BLOCKED_PACKAGES, "").orEmpty(),
-        providerOrder = prefs.getString(KEY_PROVIDER_ORDER, DEF_PROVIDER_ORDER) ?: DEF_PROVIDER_ORDER,
+        providerOrder = ProviderOrder.upgradeLegacy(
+            prefs.getString(KEY_PROVIDER_ORDER, DEF_PROVIDER_ORDER) ?: DEF_PROVIDER_ORDER,
+        ),
         aodEnabled = prefs.getBoolean(KEY_AOD_ENABLED, false),
         aodPositionPercent = clampAodPositionPercent(
             prefs.getInt(KEY_AOD_POSITION_PERCENT, DEF_AOD_POSITION_PERCENT)
