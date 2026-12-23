@@ -16,7 +16,7 @@ class LyricPrefsTest {
         assertFalse(style.hideOnLockScreen)
         assertTrue(style.ignoreVideoApps)
         assertEquals("", style.blockedPackagesRaw)
-        assertEquals("lrcmux,betterlyrics", style.providerOrder)
+        assertEquals("lrcmux,betterlyrics,lrclib", style.providerOrder)
         assertEquals(LyricPrefs.DEF_MAX_WIDTH_PERCENT, style.maxWidthPercent)
     }
 

@@ -21,7 +21,11 @@ import java.util.concurrent.TimeUnit
  * "no lyrics").
  */
 class LyricsRepository(
-    private val providers: List<LyricsProvider> = listOf(LrcMuxApiClient(), BetterLyricsApiClient()),
+    private val providers: List<LyricsProvider> = listOf(
+        LrcMuxApiClient(),
+        BetterLyricsApiClient(),
+        LrcLibApiClient(),
+    ),
     private val hedgeDelayMs: Long = DEFAULT_HEDGE_DELAY_MS,
     private val wordUpgradeWaitMs: Long = DEFAULT_WORD_UPGRADE_WAIT_MS,
     private val overallTimeoutMs: Long = DEFAULT_OVERALL_TIMEOUT_MS,
@@ -50,8 +54,8 @@ class LyricsRepository(
      * lyric-less when nothing could have had it.
      *
      * When [preferWordSync] is true and a provider only returns line-level lyrics, the
-     * repository keeps that result as a fallback and asks later providers for word timings
-     * (bounded by [wordUpgradeWaitMs] so a slow secondary does not hold up display). If that
+     * repository keeps that result as a fallback and asks later providers for word timings, one
+     * after the other (each bounded by [wordUpgradeWaitMs] so a slow one does not hold up display). If that
      * leaves a provider without a definitive answer, [FetchOutcome.Found.wordSyncPending] is set.
      */
     fun fetchLyricsOutcome(
@@ -166,17 +170,19 @@ class LyricsRepository(
                             )
                             continue
                         }
-                        // Line-only result in karaoke mode: launch any unlaunched provider right
-                        // away to check for word timings, capped by wordUpgradeWaitMs.
+                        // Line-only result in karaoke mode: ask the next provider for word timings
+                        // right away, capped by wordUpgradeWaitMs. One at a time, so the user's
+                        // order decides between providers that both have them.
                         if (launched < selected.size) {
                             Log.i(
                                 TAG,
                                 "${selected[item.index].id} only had line lyrics for $artist - $title, " +
                                     "checking next provider for word timings",
                             )
-                            while (launched < selected.size) launchNext()
-                        }
-                        if (upgradeDeadlineNs == null) {
+                            launchNext()
+                            nextHedgeAtNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(hedgeDelayMs)
+                            upgradeDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wordUpgradeWaitMs)
+                        } else if (upgradeDeadlineNs == null) {
                             upgradeDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wordUpgradeWaitMs)
                         }
                     }
@@ -188,6 +194,9 @@ class LyricsRepository(
                         if (launched < selected.size) {
                             launchNext()
                             nextHedgeAtNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(hedgeDelayMs)
+                            if (upgradeDeadlineNs != null) {
+                                upgradeDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wordUpgradeWaitMs)
+                            }
                         }
                     }
                 }

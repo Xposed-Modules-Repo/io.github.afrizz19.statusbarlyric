@@ -66,19 +66,23 @@ fun PlaybackTab(
 
         GroupHeading("Lyrics sources")
         SettingsGroup {
-            val all = listOf(ProviderIds.LRCMUX, ProviderIds.BETTERLYRICS)
-            val current = ProviderOrder.resolve(style.providerOrder, all)
+            val current = ProviderOrder.resolve(style.providerOrder, ProviderIds.ALL)
             val options = listOf(
-                "lrcmux, then BetterLyrics" to listOf(ProviderIds.LRCMUX, ProviderIds.BETTERLYRICS),
-                "BetterLyrics, then lrcmux" to listOf(ProviderIds.BETTERLYRICS, ProviderIds.LRCMUX),
+                "lrcmux, BetterLyrics, then LRCLIB" to
+                    listOf(ProviderIds.LRCMUX, ProviderIds.BETTERLYRICS, ProviderIds.LRCLIB),
+                "BetterLyrics, lrcmux, then LRCLIB" to
+                    listOf(ProviderIds.BETTERLYRICS, ProviderIds.LRCMUX, ProviderIds.LRCLIB),
+                "LRCLIB, lrcmux, then BetterLyrics" to
+                    listOf(ProviderIds.LRCLIB, ProviderIds.LRCMUX, ProviderIds.BETTERLYRICS),
                 "lrcmux only" to listOf(ProviderIds.LRCMUX),
                 "BetterLyrics only" to listOf(ProviderIds.BETTERLYRICS),
+                "LRCLIB only" to listOf(ProviderIds.LRCLIB),
             )
 
             Text(
-                text = "Lyrics come from public third-party services: lrcmux (api.lrcmux.dev) and " +
-                    "BetterLyrics (api.betterlyrics.org). In karaoke mode, if the first source " +
-                    "only has line timing, the next source is checked for word timings.",
+                text = "Lyrics come from public third-party services: lrcmux (api.lrcmux.dev), " +
+                    "BetterLyrics (api.betterlyrics.org) and LRCLIB (lrclib.net). In karaoke mode, " +
+                    "if a source only has line timing, the next one is checked for word timings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
