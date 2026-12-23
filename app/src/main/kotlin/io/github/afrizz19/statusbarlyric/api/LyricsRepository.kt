@@ -9,8 +9,8 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
- * Fetches synced lyrics from the configured [providers], trying them in the user's order
- * until one has lyrics.
+ * Fetches synced lyrics from the [providers], picking the source for each song by itself: they
+ * are tried in order until one has lyrics, or word timings when those are wanted.
  *
  * When more than one provider is enabled, uses hedged fallback: if the primary provider
  * has not answered within [hedgeDelayMs], the next provider starts in parallel so a
@@ -34,7 +34,6 @@ class LyricsRepository(
 
     /**
      * @param durationMs track length in milliseconds, 0 if unknown. Improves matching.
-     * @param providerOrder comma-separated provider ids, see [ProviderOrder.resolve].
      * @return the result, or null on any failure (network, non-200, empty, parse).
      */
     fun fetchLyrics(
@@ -42,10 +41,9 @@ class LyricsRepository(
         title: String,
         album: String = "",
         durationMs: Long = 0L,
-        providerOrder: String? = null,
         preferWordSync: Boolean = false,
     ): LyricsResult? =
-        (fetchLyricsOutcome(artist, title, album, durationMs, providerOrder, preferWordSync) as? FetchOutcome.Found)?.result
+        (fetchLyricsOutcome(artist, title, album, durationMs, preferWordSync) as? FetchOutcome.Found)?.result
 
     /**
      * Fetches lyrics and applies [TranslationFilter]. Keeps the distinction between
@@ -63,18 +61,14 @@ class LyricsRepository(
         title: String,
         album: String = "",
         durationMs: Long = 0L,
-        providerOrder: String? = null,
         preferWordSync: Boolean = false,
         wordUpgradeWaitMs: Long = this.wordUpgradeWaitMs,
     ): FetchOutcome {
-        val byId = providers.associateBy { it.id }
-        val selected = ProviderOrder.resolve(providerOrder, providers.map { it.id })
-            .mapNotNull { byId[it] }
-        if (selected.isEmpty()) return FetchOutcome.Empty
-        if (selected.size == 1) {
-            return fetchSingle(selected[0], artist, title, album, durationMs)
+        if (providers.isEmpty()) return FetchOutcome.Empty
+        if (providers.size == 1) {
+            return fetchSingle(providers[0], artist, title, album, durationMs)
         }
-        return fetchHedged(selected, artist, title, album, durationMs, preferWordSync, wordUpgradeWaitMs)
+        return fetchHedged(providers, artist, title, album, durationMs, preferWordSync, wordUpgradeWaitMs)
     }
 
     private fun fetchHedged(
@@ -171,7 +165,7 @@ class LyricsRepository(
                             continue
                         }
                         // Line-only result in karaoke mode: ask the next provider for word timings
-                        // right away, capped by wordUpgradeWaitMs. One at a time, so the user's
+                        // right away, capped by wordUpgradeWaitMs. One at a time, so the
                         // order decides between providers that both have them.
                         if (launched < selected.size) {
                             Log.i(

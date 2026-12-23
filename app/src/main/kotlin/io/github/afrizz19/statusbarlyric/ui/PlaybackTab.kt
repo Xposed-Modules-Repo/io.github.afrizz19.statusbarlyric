@@ -2,26 +2,14 @@ package io.github.afrizz19.statusbarlyric.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import io.github.afrizz19.statusbarlyric.api.ProviderIds
-import io.github.afrizz19.statusbarlyric.api.ProviderOrder
 import io.github.afrizz19.statusbarlyric.prefs.LyricPrefs
 import kotlin.math.roundToInt
 
@@ -62,59 +50,6 @@ fun PlaybackTab(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-
-        GroupHeading("Lyrics sources")
-        SettingsGroup {
-            val current = ProviderOrder.resolve(style.providerOrder, ProviderIds.ALL)
-            val options = listOf(
-                "lrcmux, BetterLyrics, then LRCLIB" to
-                    listOf(ProviderIds.LRCMUX, ProviderIds.BETTERLYRICS, ProviderIds.LRCLIB),
-                "BetterLyrics, lrcmux, then LRCLIB" to
-                    listOf(ProviderIds.BETTERLYRICS, ProviderIds.LRCMUX, ProviderIds.LRCLIB),
-                "LRCLIB, lrcmux, then BetterLyrics" to
-                    listOf(ProviderIds.LRCLIB, ProviderIds.LRCMUX, ProviderIds.BETTERLYRICS),
-                "lrcmux only" to listOf(ProviderIds.LRCMUX),
-                "BetterLyrics only" to listOf(ProviderIds.BETTERLYRICS),
-                "LRCLIB only" to listOf(ProviderIds.LRCLIB),
-            )
-
-            Text(
-                text = "Lyrics come from public third-party services: lrcmux (api.lrcmux.dev), " +
-                    "BetterLyrics (api.betterlyrics.org) and LRCLIB (lrclib.net). In karaoke mode, " +
-                    "if a source only has line timing, the next one is checked for word timings.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Column(modifier = Modifier.selectableGroup()) {
-                for ((label, ids) in options) {
-                    val isSelected = current == ids
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .selectable(
-                                selected = isSelected,
-                                onClick = {
-                                    onChange(style.copy(providerOrder = ids.joinToString(",")))
-                                },
-                                role = Role.RadioButton,
-                            )
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = isSelected, onClick = null)
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(start = 12.dp),
-                        )
-                    }
-                }
-            }
         }
 
         GroupHeading("Media & lock screen")
