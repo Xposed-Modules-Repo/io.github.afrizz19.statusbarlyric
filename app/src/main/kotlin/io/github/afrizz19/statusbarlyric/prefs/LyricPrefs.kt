@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import io.github.afrizz19.statusbarlyric.api.ProviderOrder
 import java.util.Locale
 
 /**
@@ -59,9 +58,6 @@ object LyricPrefs {
     /** Comma- or whitespace-separated package names excluded from lyrics lookup. */
     const val KEY_BLOCKED_PACKAGES = "blocked_packages"
 
-    /** Comma-separated lyrics provider ids, in the order they are tried. */
-    const val KEY_PROVIDER_ORDER = "provider_order"
-
     /** EXPERIMENTAL: also show the current line on the Always-on display. */
     const val KEY_AOD_ENABLED = "aod_enabled"
 
@@ -95,9 +91,6 @@ object LyricPrefs {
     const val DEF_WORD_DIM_ALPHA = 0.45f
     const val DEF_MAX_WIDTH_PERCENT = 62
     const val DEF_IGNORE_VIDEO_APPS = true
-
-    /** lrcmux first, then BetterLyrics, then LRCLIB. */
-    const val DEF_PROVIDER_ORDER = "lrcmux,betterlyrics,lrclib"
 
     /** Range offered by the offset slider, in ms. */
     const val SYNC_OFFSET_MIN = -1500
@@ -203,7 +196,6 @@ object LyricPrefs {
         val hideOnLockScreen: Boolean = false,
         val ignoreVideoApps: Boolean = DEF_IGNORE_VIDEO_APPS,
         val blockedPackagesRaw: String = "",
-        val providerOrder: String = DEF_PROVIDER_ORDER,
         val aodEnabled: Boolean = false,
         val aodPositionPercent: Int = DEF_AOD_POSITION_PERCENT,
         val landscapeOverlay: Boolean = false,
@@ -230,7 +222,6 @@ object LyricPrefs {
                 hideOnLockScreen = false,
                 ignoreVideoApps = DEF_IGNORE_VIDEO_APPS,
                 blockedPackagesRaw = "",
-                providerOrder = DEF_PROVIDER_ORDER,
                 aodEnabled = false,
                 aodPositionPercent = DEF_AOD_POSITION_PERCENT,
                 landscapeOverlay = false,
@@ -281,9 +272,6 @@ object LyricPrefs {
         hideOnLockScreen = prefs.getBoolean(KEY_HIDE_ON_LOCK_SCREEN, false),
         ignoreVideoApps = prefs.getBoolean(KEY_IGNORE_VIDEO_APPS, DEF_IGNORE_VIDEO_APPS),
         blockedPackagesRaw = prefs.getString(KEY_BLOCKED_PACKAGES, "").orEmpty(),
-        providerOrder = ProviderOrder.upgradeLegacy(
-            prefs.getString(KEY_PROVIDER_ORDER, DEF_PROVIDER_ORDER) ?: DEF_PROVIDER_ORDER,
-        ),
         aodEnabled = prefs.getBoolean(KEY_AOD_ENABLED, false),
         aodPositionPercent = clampAodPositionPercent(
             prefs.getInt(KEY_AOD_POSITION_PERCENT, DEF_AOD_POSITION_PERCENT)
@@ -313,7 +301,6 @@ object LyricPrefs {
             putBoolean(KEY_HIDE_ON_LOCK_SCREEN, style.hideOnLockScreen)
             putBoolean(KEY_IGNORE_VIDEO_APPS, style.ignoreVideoApps)
             putString(KEY_BLOCKED_PACKAGES, style.blockedPackagesRaw)
-            putString(KEY_PROVIDER_ORDER, style.providerOrder)
             putBoolean(KEY_AOD_ENABLED, style.aodEnabled)
             putInt(KEY_AOD_POSITION_PERCENT, clampAodPositionPercent(style.aodPositionPercent))
             putBoolean(KEY_LANDSCAPE_OVERLAY, style.landscapeOverlay)

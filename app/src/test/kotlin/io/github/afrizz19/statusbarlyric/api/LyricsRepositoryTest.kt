@@ -42,8 +42,8 @@ class LyricsRepositoryTest {
         )
     )
 
-    private fun fetch(repo: LyricsRepository, order: String? = null, preferWordSync: Boolean = false) =
-        repo.fetchLyricsOutcome("Artist", "Title", providerOrder = order, preferWordSync = preferWordSync)
+    private fun fetch(repo: LyricsRepository, preferWordSync: Boolean = false) =
+        repo.fetchLyricsOutcome("Artist", "Title", preferWordSync = preferWordSync)
 
     @Test
     fun `first provider with lyrics wins and the second is not asked`() {
@@ -104,48 +104,10 @@ class LyricsRepositoryTest {
     }
 
     @Test
-    fun `provider order setting decides who is asked first`() {
-        val a = FakeProvider("lrcmux") { found("from a") }
-        val b = FakeProvider("betterlyrics") { found("from b") }
-
-        val outcome = fetch(LyricsRepository(listOf(a, b)), order = "betterlyrics,lrcmux") as FetchOutcome.Found
-
-        assertEquals("betterlyrics", outcome.result.provider)
-        assertEquals(0, a.calls)
-    }
-
-    @Test
-    fun `single provider setting never asks the other one`() {
-        val a = FakeProvider("lrcmux") { FetchOutcome.Empty }
-        val b = FakeProvider("betterlyrics") { found("from b") }
-
-        assertEquals(FetchOutcome.Empty, fetch(LyricsRepository(listOf(a, b)), order = "lrcmux"))
-        assertEquals(0, b.calls)
-    }
-
-    @Test
     fun `fetchLyrics returns null when nothing is found`() {
         val repo = LyricsRepository(listOf(FakeProvider("lrcmux") { FetchOutcome.Failed }))
 
         assertNull(repo.fetchLyrics("Artist", "Title"))
-    }
-
-    @Test
-    fun `provider order resolves ids case-insensitively without repeats`() {
-        val all = listOf("lrcmux", "betterlyrics")
-
-        assertEquals(listOf("betterlyrics", "lrcmux"), ProviderOrder.resolve(" BetterLyrics ; lrcmux,betterlyrics", all))
-        assertEquals(listOf("lrcmux"), ProviderOrder.resolve("lrcmux", all))
-    }
-
-    @Test
-    fun `provider order drops unknown ids and falls back to the default order`() {
-        val all = listOf("lrcmux", "betterlyrics")
-
-        assertEquals(listOf("betterlyrics"), ProviderOrder.resolve("nope,betterlyrics", all))
-        assertEquals(all, ProviderOrder.resolve("nope", all))
-        assertEquals(all, ProviderOrder.resolve("", all))
-        assertEquals(all, ProviderOrder.resolve(null, all))
     }
 
     @Test
@@ -155,7 +117,6 @@ class LyricsRepositoryTest {
 
         val outcome = fetch(
             LyricsRepository(listOf(a, b)),
-            order = "betterlyrics,lrcmux",
             preferWordSync = true,
         ) as FetchOutcome.Found
 
@@ -170,13 +131,13 @@ class LyricsRepositoryTest {
     fun `preferWordSync keeps first provider line result when second has no word timing or fails`() {
         val a1 = FakeProvider("betterlyrics") { found("from first") }
         val b1 = FakeProvider("lrcmux") { found("from second") }
-        val lineOnly = fetch(LyricsRepository(listOf(a1, b1)), order = "betterlyrics,lrcmux", preferWordSync = true) as FetchOutcome.Found
+        val lineOnly = fetch(LyricsRepository(listOf(a1, b1)), preferWordSync = true) as FetchOutcome.Found
         assertEquals("betterlyrics", lineOnly.result.provider)
         assertEquals("from first", lineOnly.result.lines.single().text)
 
         val a2 = FakeProvider("betterlyrics") { found("from first") }
         val b2 = FakeProvider("lrcmux") { FetchOutcome.Failed }
-        val afterFail = fetch(LyricsRepository(listOf(a2, b2)), order = "betterlyrics,lrcmux", preferWordSync = true) as FetchOutcome.Found
+        val afterFail = fetch(LyricsRepository(listOf(a2, b2)), preferWordSync = true) as FetchOutcome.Found
         assertEquals("betterlyrics", afterFail.result.provider)
     }
 
@@ -185,7 +146,7 @@ class LyricsRepositoryTest {
         val a = FakeProvider("betterlyrics") { foundWords("already word timed") }
         val b = FakeProvider("lrcmux") { foundWords("other") }
 
-        val outcome = fetch(LyricsRepository(listOf(a, b)), order = "betterlyrics,lrcmux", preferWordSync = true) as FetchOutcome.Found
+        val outcome = fetch(LyricsRepository(listOf(a, b)), preferWordSync = true) as FetchOutcome.Found
 
         assertEquals("betterlyrics", outcome.result.provider)
         assertEquals(1, a.calls)
@@ -206,7 +167,7 @@ class LyricsRepositoryTest {
         )
 
         val startMs = System.currentTimeMillis()
-        val outcome = fetch(repo, order = "betterlyrics,lrcmux", preferWordSync = true) as FetchOutcome.Found
+        val outcome = fetch(repo, preferWordSync = true) as FetchOutcome.Found
         val elapsedMs = System.currentTimeMillis() - startMs
 
         assertEquals("lrcmux", outcome.result.provider)
@@ -228,7 +189,7 @@ class LyricsRepositoryTest {
         )
 
         val startMs = System.currentTimeMillis()
-        val outcome = fetch(repo, order = "betterlyrics,lrcmux", preferWordSync = true) as FetchOutcome.Found
+        val outcome = fetch(repo, preferWordSync = true) as FetchOutcome.Found
         val elapsedMs = System.currentTimeMillis() - startMs
 
         assertEquals("betterlyrics", outcome.result.provider)
@@ -266,7 +227,6 @@ class LyricsRepositoryTest {
 
         val outcome = fetch(
             LyricsRepository(listOf(a, b)),
-            order = "betterlyrics,lrcmux",
             preferWordSync = true,
         ) as FetchOutcome.Found
 
@@ -304,7 +264,6 @@ class LyricsRepositoryTest {
 
         val outcome = fetch(
             LyricsRepository(listOf(a, b)),
-            order = "betterlyrics,lrcmux",
             preferWordSync = true,
         ) as FetchOutcome.Found
 
@@ -337,7 +296,6 @@ class LyricsRepositoryTest {
 
         val outcome = fetch(
             LyricsRepository(listOf(a, b)),
-            order = "betterlyrics,lrcmux",
             preferWordSync = true,
         ) as FetchOutcome.Found
 
@@ -352,7 +310,6 @@ class LyricsRepositoryTest {
 
         val outcome = fetch(
             LyricsRepository(listOf(a, b)),
-            order = "betterlyrics,lrcmux",
             preferWordSync = true,
         ) as FetchOutcome.Found
 
@@ -361,12 +318,11 @@ class LyricsRepositoryTest {
     }
 
     private fun wordFetch(repo: LyricsRepository, waitMs: Long? = null): FetchOutcome.Found {
-        val order = "betterlyrics,lrcmux"
         val outcome = if (waitMs == null) {
-            repo.fetchLyricsOutcome("Artist", "Title", providerOrder = order, preferWordSync = true)
+            repo.fetchLyricsOutcome("Artist", "Title", preferWordSync = true)
         } else {
             repo.fetchLyricsOutcome(
-                "Artist", "Title", providerOrder = order, preferWordSync = true, wordUpgradeWaitMs = waitMs,
+                "Artist", "Title", preferWordSync = true, wordUpgradeWaitMs = waitMs,
             )
         }
         return outcome as FetchOutcome.Found
@@ -415,26 +371,18 @@ class LyricsRepositoryTest {
 
     @Test
     fun `third provider is asked for word timings only when the first two have none`() {
-        val order = "betterlyrics,lrcmux,lrclib"
         val a = FakeProvider("betterlyrics") { found("line") }
         val lineOnly = FakeProvider("lrcmux") { found("line") }
         val worded = FakeProvider("lrcmux") { foundWords("second") }
         val c = FakeProvider("lrclib") { foundWords("third") }
 
-        val viaThird = fetch(LyricsRepository(listOf(a, lineOnly, c)), order, preferWordSync = true)
+        val viaThird = fetch(LyricsRepository(listOf(a, lineOnly, c)), preferWordSync = true)
         assertEquals("lrclib", (viaThird as FetchOutcome.Found).result.provider)
         assertEquals(1, c.calls)
 
-        val viaSecond = fetch(LyricsRepository(listOf(a, worded, c)), order, preferWordSync = true)
+        val viaSecond = fetch(LyricsRepository(listOf(a, worded, c)), preferWordSync = true)
         assertEquals("lrcmux", (viaSecond as FetchOutcome.Found).result.provider)
         assertEquals(1, c.calls)
-    }
-
-    @Test
-    fun `legacy two-provider orders gain lrclib while single choices stay`() {
-        assertEquals("betterlyrics,lrcmux,lrclib", ProviderOrder.upgradeLegacy("betterlyrics,lrcmux"))
-        assertEquals("lrcmux", ProviderOrder.upgradeLegacy("lrcmux"))
-        assertEquals("lrclib,lrcmux,betterlyrics", ProviderOrder.upgradeLegacy("lrclib,lrcmux,betterlyrics"))
     }
 
     // ---- overall deadline ----

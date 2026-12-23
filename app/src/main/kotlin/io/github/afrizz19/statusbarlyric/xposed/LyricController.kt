@@ -146,7 +146,6 @@ object LyricController {
     private var failedAttempts = 0
     private var fetchInFlight = false
     private val wordSyncRetry = WordSyncRetry()
-    private var lastProviderOrder: String? = null
     private var lastPreferWordSync: Boolean? = null
     private var lastAodEnabled: Boolean? = null
     private var lastLandscapeOverlay: Boolean? = null
@@ -212,11 +211,8 @@ object LyricController {
         val style = applyStyle()
 
         val preferWordSync = wantsWordSync(style)
-        if (
-            lastProviderOrder != null &&
-            (style.providerOrder != lastProviderOrder || preferWordSync != lastPreferWordSync)
-        ) {
-            HookLog.log("$TAG: lyrics source changed (${style.providerOrder}, word=$preferWordSync), refetching")
+        if (lastPreferWordSync != null && preferWordSync != lastPreferWordSync) {
+            HookLog.log("$TAG: lyrics mode changed (word=$preferWordSync), refetching")
             lyricsCache.clear()
             wordSyncRetry.clear()
             currentTrackKey = null
@@ -227,7 +223,6 @@ object LyricController {
             fetchToken++
             fetchInFlight = false
         }
-        lastProviderOrder = style.providerOrder
         lastPreferWordSync = preferWordSync
 
         if (style.aodEnabled != lastAodEnabled) {
@@ -413,7 +408,6 @@ object LyricController {
         val album = track.album
         val durationMs = track.durationMs
         val style = HookPrefs.style(SystemClock.uptimeMillis())
-        val providerOrder = style.providerOrder
         val preferWordSync = wantsWordSync(style)
 
         io.execute {
@@ -423,7 +417,6 @@ object LyricController {
                     title = title,
                     album = album,
                     durationMs = durationMs,
-                    providerOrder = providerOrder,
                     preferWordSync = preferWordSync,
                     wordUpgradeWaitMs = WORD_RETRY_WAIT_MS,
                 )
@@ -433,7 +426,6 @@ object LyricController {
                     title = title,
                     album = album,
                     durationMs = durationMs,
-                    providerOrder = providerOrder,
                     preferWordSync = preferWordSync,
                 )
             }

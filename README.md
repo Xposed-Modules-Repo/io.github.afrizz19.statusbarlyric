@@ -37,7 +37,7 @@
 | **Synced status-bar lyrics** | Replaces the status bar clock while a line is active and restores it automatically on pause, stop, or Quick Settings expansion |
 | **Line or per-word karaoke mode** | Word-by-word highlighting with an optional frame-rate **Smooth sweep** |
 | **Any music player** | Reads active `MediaSession` metadata directly inside SystemUI, with a toggle to ignore browsers/video apps and a custom blocked-package list |
-| **Three lyrics providers** | Uses **lrcmux** (`api.lrcmux.dev`), **BetterLyrics** (`api.betterlyrics.org`) and **LRCLIB** (`lrclib.net`) with configurable order, hedged fast fallback, and automatic karaoke word-timing upgrades |
+| **Automatic lyrics source** | Picks the best source for each song from **lrcmux** (`api.lrcmux.dev`), **BetterLyrics** (`api.betterlyrics.org`) and **LRCLIB** (`lrclib.net`) with hedged fast fallback and automatic karaoke word-timing upgrades — nothing to configure |
 | **Two-row or marquee layout** | Balanced two-row word wrap or horizontal **Marquee long lines** scrolling |
 | **Custom max width** | Adjustable **20% to 80%** screen width cap for Dynamic Islands and camera cutouts |
 | **Disable on lock screen** | Keeps the regular status bar clock visible while the device is locked |
@@ -57,11 +57,11 @@
 <table>
   <tr>
     <td align="center"><img src="docs/assets/settings-appearance.png" width="270" alt="Appearance settings tab with Material You UI and live preview"></td>
-    <td align="center"><img src="docs/assets/settings-playback.png" width="270" alt="Playback settings tab with sync offset and lyrics source order"></td>
+    <td align="center"><img src="docs/assets/settings-playback.png" width="270" alt="Playback settings tab with sync offset and media filters"></td>
   </tr>
   <tr>
     <td align="center"><b>Appearance &amp; Karaoke</b><br><sub>Live status-bar preview, swatches, smooth sweep</sub></td>
-    <td align="center"><b>Playback &amp; Sources</b><br><sub>Sync offset, lyrics providers, player filtering</sub></td>
+    <td align="center"><b>Playback</b><br><sub>Sync offset, player filtering</sub></td>
   </tr>
 </table>
 </div>
@@ -215,7 +215,7 @@ This project is under active development and pull requests are welcome. If you r
 
 - **Bugs:** lyrics out of sync, the clock not restoring, or SystemUI crashes (include your LSPosed/Vector log and which player you used)
 - **ROM compatibility:** device model, ROM name, and Android version
-- **Missing or wrong lyrics:** song title, artist, and which lyrics source order you selected
+- **Missing or wrong lyrics:** song title and artist
 
 To contribute code: fork the repo, create a branch, run `./gradlew testDebugUnitTest lintDebug`, and open a pull request.
 
