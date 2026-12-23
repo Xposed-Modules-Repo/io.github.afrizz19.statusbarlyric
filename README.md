@@ -15,10 +15,10 @@
 <br><br>
 
 [![Download Latest](https://img.shields.io/github/v/release/afrizz19/io.github.afrizz19.statusbarlyric?label=Download&style=for-the-badge&color=1db954)](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/afrizz19/io.github.afrizz19.statusbarlyric/total?style=for-the-badge&color=2ea44f)](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/releases)
+[![GitHub downloads](https://img.shields.io/github/downloads/afrizz19/io.github.afrizz19.statusbarlyric/total?label=GitHub%20downloads&style=for-the-badge&color=2ea44f)](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/afrizz19/io.github.afrizz19.statusbarlyric/build.yml?branch=master&style=for-the-badge)](https://github.com/afrizz19/io.github.afrizz19.statusbarlyric/actions/workflows/build.yml)
 [![Android 11+ (API 30+)](https://img.shields.io/badge/Android-11%2B%20%28API%2030%2B%29-3ddc84?style=for-the-badge&logo=android&logoColor=white)](#requirements)
-[![LSPosed Repo](https://img.shields.io/badge/LSPosed-Repo-blue?style=for-the-badge)](https://github.com/Xposed-Modules-Repo/io.github.afrizz19.statusbarlyric)
+[![LSPosed downloads](https://img.shields.io/github/downloads/Xposed-Modules-Repo/io.github.afrizz19.statusbarlyric/total?label=LSPosed%20downloads&style=for-the-badge&color=blue)](https://github.com/Xposed-Modules-Repo/io.github.afrizz19.statusbarlyric)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=for-the-badge)](#license)
 [![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/afrizz19)
 
