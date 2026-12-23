@@ -312,6 +312,54 @@ class LyricsRepositoryTest {
         assertEquals(SyncLevel.WORD, outcome.result.level)
     }
 
+    /** A verse of five lines sung twice in a row, 27 s apart, with every line moved by [offsetMs]. */
+    private fun repeatedVerse(offsetMs: Long, words: Boolean): FetchOutcome.Found {
+        val verse = listOf(
+            500L to "Morning comes too early",
+            6_600L to "Coffee on the counter",
+            13_700L to "Yellow taxi waiting",
+            18_100L to "Nobody remembers",
+            22_100L to "Where we parked",
+        )
+        val lines = listOf(0L, 27_000L).flatMap { repeat ->
+            verse.map { (start, text) ->
+                val at = start + repeat + offsetMs
+                SyncedLine(at, text, at + 2_000L, if (words) listOf(TimedWord(text, at, at + 2_000L)) else null)
+            }
+        }
+        return FetchOutcome.Found(LyricsResult(lines, if (words) SyncLevel.WORD else SyncLevel.LINE))
+    }
+
+    @Test
+    fun `preferWordSync accepts word upgrade when the opening lines repeat`() {
+        val a = FakeProvider("betterlyrics") { repeatedVerse(offsetMs = 0L, words = false) }
+        val b = FakeProvider("lrcmux") { repeatedVerse(offsetMs = 200L, words = true) }
+
+        val outcome = fetch(
+            LyricsRepository(listOf(a, b)),
+            order = "betterlyrics,lrcmux",
+            preferWordSync = true,
+        ) as FetchOutcome.Found
+
+        assertEquals("lrcmux", outcome.result.provider)
+        assertEquals(SyncLevel.WORD, outcome.result.level)
+    }
+
+    @Test
+    fun `preferWordSync still rejects a shifted recording when the opening lines repeat`() {
+        val a = FakeProvider("betterlyrics") { repeatedVerse(offsetMs = 0L, words = false) }
+        val b = FakeProvider("lrcmux") { repeatedVerse(offsetMs = 40_000L, words = true) }
+
+        val outcome = fetch(
+            LyricsRepository(listOf(a, b)),
+            order = "betterlyrics,lrcmux",
+            preferWordSync = true,
+        ) as FetchOutcome.Found
+
+        assertEquals("betterlyrics", outcome.result.provider)
+        assertEquals(SyncLevel.LINE, outcome.result.level)
+    }
+
     // ---- overall deadline ----
 
     /** Runs [block] with a private pool, so providers left blocked can't starve the shared one. */
