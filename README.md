@@ -117,7 +117,7 @@ Using it on another device or custom ROM? [Share your result in an issue](https:
 
 - **Position accuracy:** Position is extrapolated between `PlaybackState` samples assuming steady playback speed.
 - **Unsynced tracks:** If no provider has synced lyrics, or the track is instrumental, no lyric is shown.
-- **BetterLyrics uncached tracks:** BetterLyrics serves cached tracks publicly without an API key, while uncached lookups return HTTP 401 and fall back to the next provider.
+- **BetterLyrics uncached tracks:** BetterLyrics serves cached tracks publicly without an API key, while uncached lookups return HTTP 401, which counts as "no lyrics here", and the next provider is used.
 - **Always-on display (experimental):** Works only where System UI draws the AOD (AOSP, Pixel and most custom ROMs). Samsung, MIUI/HyperOS and ColorOS draw AOD in a separate app and are not supported. On some displays the AOD only refreshes occasionally, so a line can change late.
 - **Fullscreen landscape lyrics (experimental):** The box is a System UI overlay, so it also shows up in screenshots and screen recordings taken while it is visible.
 - **ROM compatibility:** The hook targets `com.android.systemui.statusbar.policy.Clock` and `com.android.systemui.statusbar.views.Clock`. Heavily customized ROMs may need another class added to `ClockInjector.CLOCK_CLASSES`.
@@ -141,7 +141,7 @@ Everything runs **inside the SystemUI process**. SystemUI already holds `MEDIA_C
 
 1. `ModernSystemUiLyricModule` (libxposed API 101+) or `SystemUiLyricHook` (legacy API 93) hooks `Clock.onAttachedToWindow` and delegates to `ClockInjector` to inject a `LyricView` next to the status bar `clock` (and observe `MotionLayout` Quick Settings headers read-only so the QS clock stays intact).
 2. `LyricController` ticks every **100 ms** while `MediaSessionReader` polls active media sessions every **500 ms** (filtering out browsers and video apps via `MediaSessionPolicy`).
-3. On a track change, `LyricsRepository` fetches lyrics off the main thread using a 4-thread daemon pool. If the primary provider does not respond within **1.2 s**, the next provider starts in parallel. In karaoke mode, while providers return only line-level timing, the next one is checked (each capped at **1.5 s**) for word-level timings.
+3. On a track change, `LyricsRepository` fetches lyrics off the main thread using a 4-thread daemon pool. If the primary provider does not respond within **1.2 s**, the next provider starts in parallel. In karaoke mode, line-level lyrics are shown as soon as they arrive while the next providers are checked (each given up to **1.5 s**) for word-level timings.
 4. `LyricSyncEngine` binary-searches the active line for the current extrapolated playback position.
 5. The line renders in place of the clock (or sibling Compose clock view on Android 16/17), and the clock returns automatically on pause, stop, lock screen (if enabled), or Quick Settings expansion.
 

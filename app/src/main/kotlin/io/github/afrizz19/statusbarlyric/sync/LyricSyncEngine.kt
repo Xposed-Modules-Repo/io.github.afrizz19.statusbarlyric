@@ -29,7 +29,7 @@ class LyricSyncEngine(
     private val lastLineDurationMs: Long = DEFAULT_LAST_LINE_MS,
 ) {
 
-    private val lines: List<SyncedLine> = lines.sortedBy { it.startMs }
+    val lines: List<SyncedLine> = lines.sortedBy { it.startMs }
 
     /** Index of the active line for [positionMs], or -1 if before the first line. */
     fun activeIndexAt(positionMs: Long): Int {

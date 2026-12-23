@@ -54,21 +54,10 @@ class BetterLyricsApiClient(
                 readTimeoutMs = READ_TIMEOUT_MS,
             )
 
-            when (val code = response.code) {
-                HttpURLConnection.HTTP_OK -> AttemptResult(parseResponse(response.body))
-                HttpURLConnection.HTTP_NOT_FOUND -> {
-                    Log.i(TAG, "betterlyrics 404 (no lyrics) for $artist - $title")
-                    AttemptResult(FetchOutcome.Empty)
-                }
-                TOO_MANY_REQUESTS -> {
-                    Log.w(TAG, "betterlyrics rate limited (retry-after=${response.retryAfter})")
-                    AttemptResult(FetchOutcome.Failed, rateLimited = true)
-                }
-                else -> {
-                    Log.w(TAG, "betterlyrics $code for $artist - $title")
-                    AttemptResult(FetchOutcome.Failed)
-                }
+            if (response.code != HttpURLConnection.HTTP_OK) {
+                Log.i(TAG, "betterlyrics ${response.code} for $artist - $title (retry-after=${response.retryAfter})")
             }
+            resultOf(response.code, response.body)
         } catch (t: Throwable) {
             Log.w(TAG, "betterlyrics fetch failed for $artist - $title", t)
             AttemptResult(FetchOutcome.Failed)
@@ -118,6 +107,17 @@ class BetterLyricsApiClient(
 
         private fun hasWordTimings(result: LyricsResult): Boolean =
             result.level == SyncLevel.WORD && result.lines.any { it.words != null }
+
+        /** What a response means, split out so it can be unit-tested without a device. */
+        internal fun resultOf(code: Int, body: String?): AttemptResult = when (code) {
+            HttpURLConnection.HTTP_OK -> AttemptResult(parseResponse(body))
+            // 401 = not cached: only a keyed request could make the server look the song up, so
+            // for this client it is as definitive as a 404.
+            HttpURLConnection.HTTP_NOT_FOUND,
+            HttpURLConnection.HTTP_UNAUTHORIZED -> AttemptResult(FetchOutcome.Empty)
+            TOO_MANY_REQUESTS -> AttemptResult(FetchOutcome.Failed, rateLimited = true)
+            else -> AttemptResult(FetchOutcome.Failed)
+        }
 
         /**
          * Pure body handler, split out so it can be unit-tested without a device. Accepts the

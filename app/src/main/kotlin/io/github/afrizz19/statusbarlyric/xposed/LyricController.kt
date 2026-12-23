@@ -11,6 +11,7 @@ import android.widget.TextView
 import androidx.core.view.isVisible
 import io.github.afrizz19.statusbarlyric.api.FetchOutcome
 import io.github.afrizz19.statusbarlyric.api.LyricsRepository
+import io.github.afrizz19.statusbarlyric.api.LyricsResult
 import io.github.afrizz19.statusbarlyric.api.SyncLevel
 import io.github.afrizz19.statusbarlyric.media.MediaSessionReader
 import io.github.afrizz19.statusbarlyric.media.TrackInfo
@@ -409,6 +410,7 @@ object LyricController {
         val durationMs = track.durationMs
         val style = HookPrefs.style(SystemClock.uptimeMillis())
         val preferWordSync = wantsWordSync(style)
+        val shownLines = if (wordRetry) engine?.lines else null
 
         io.execute {
             val outcome = if (wordRetry) {
@@ -419,6 +421,7 @@ object LyricController {
                     durationMs = durationMs,
                     preferWordSync = preferWordSync,
                     wordUpgradeWaitMs = WORD_RETRY_WAIT_MS,
+                    shownLines = shownLines,
                 )
             } else {
                 repo.fetchLyricsOutcome(
@@ -427,6 +430,7 @@ object LyricController {
                     album = album,
                     durationMs = durationMs,
                     preferWordSync = preferWordSync,
+                    onLineLyrics = { early -> main.post { showEarly(token, early) } },
                 )
             }
             main.post {
@@ -474,6 +478,13 @@ object LyricController {
                 }
             }
         }
+    }
+
+    /** Shows line lyrics while [token]'s fetch still looks for word timings. Its result is what gets cached. */
+    private fun showEarly(token: Int, early: LyricsResult) {
+        if (token != fetchToken) return
+        engine = LyricSyncEngine(early.lines)
+        HookLog.log("$TAG: showing ${early.lines.size} lines from ${early.provider} while looking for word timings")
     }
 
     private fun clearTrack() {

@@ -50,6 +50,22 @@ class BetterLyricsResponseTest {
     }
 
     @Test
+    fun `a song BetterLyrics has not stored is a definitive answer`() {
+        // Uncached songs answer 401 "API key required", which asking again never changes.
+        assertEquals(FetchOutcome.Empty, BetterLyricsApiClient.resultOf(401, null).outcome)
+        assertEquals(FetchOutcome.Empty, BetterLyricsApiClient.resultOf(404, null).outcome)
+    }
+
+    @Test
+    fun `server errors and rate limits stay retryable`() {
+        assertEquals(FetchOutcome.Failed, BetterLyricsApiClient.resultOf(500, null).outcome)
+        assertEquals(
+            BetterLyricsApiClient.AttemptResult(FetchOutcome.Failed, rateLimited = true),
+            BetterLyricsApiClient.resultOf(429, null),
+        )
+    }
+
+    @Test
     fun `album fallback upgrades line-only result to word-timed result without album`() {
         val lineResult = FetchOutcome.Found(
             LyricsResult(listOf(SyncedLine(5107L, "To the tempo of your uptight")), SyncLevel.LINE)
@@ -80,7 +96,7 @@ class BetterLyricsResponseTest {
     }
 
     @Test
-    fun `album fallback retries without album on 401 or failure but never on 429`() {
+    fun `album fallback retries without album on failure but never on 429`() {
         val wordResult = FetchOutcome.Found(
             LyricsResult(
                 listOf(SyncedLine(1000L, "Hello", 2000L, listOf(TimedWord("Hello", 1000L, 2000L)))),
