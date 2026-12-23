@@ -68,7 +68,6 @@ class LyricsRepository(
         album: String = "",
         durationMs: Long = 0L,
         preferWordSync: Boolean = false,
-        wordUpgradeWaitMs: Long = this.wordUpgradeWaitMs,
         shownLines: List<SyncedLine>? = null,
         onLineLyrics: (LyricsResult) -> Unit = {},
     ): FetchOutcome {
@@ -77,7 +76,7 @@ class LyricsRepository(
             return fetchSingle(providers[0], artist, title, album, durationMs)
         }
         return fetchHedged(
-            providers, artist, title, album, durationMs, preferWordSync, wordUpgradeWaitMs, shownLines, onLineLyrics,
+            providers, artist, title, album, durationMs, preferWordSync, shownLines, onLineLyrics,
         )
     }
 
@@ -88,7 +87,6 @@ class LyricsRepository(
         album: String,
         durationMs: Long,
         preferWordSync: Boolean,
-        wordUpgradeWaitMs: Long,
         shownLines: List<SyncedLine>?,
         onLineLyrics: (LyricsResult) -> Unit,
     ): FetchOutcome {
@@ -298,7 +296,9 @@ class LyricsRepository(
     internal companion object {
         private const val TAG = "LyricsRepository"
         private const val DEFAULT_HEDGE_DELAY_MS = 1_200L
-        private const val DEFAULT_WORD_UPGRADE_WAIT_MS = 1_500L
+
+        /** Long enough for a slow provider: line lyrics are already on screen meanwhile. */
+        private const val DEFAULT_WORD_UPGRADE_WAIT_MS = 12_000L
 
         /**
          * Backstop for the whole hedged fetch. Each request is already capped by
