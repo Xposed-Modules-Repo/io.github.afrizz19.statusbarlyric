@@ -57,11 +57,11 @@
 <table>
   <tr>
     <td align="center"><img src="docs/assets/settings-appearance.png" width="270" alt="Appearance settings tab with Material You UI and live preview"></td>
-    <td align="center"><img src="docs/assets/settings-playback.png" width="270" alt="Playback settings tab with sync offset and media filters"></td>
+    <td align="center"><img src="docs/assets/settings-playback.png" width="270" alt="Playback settings tab with sync offset, media filters and experimental features"></td>
   </tr>
   <tr>
     <td align="center"><b>Appearance &amp; Karaoke</b><br><sub>Live status-bar preview, swatches, smooth sweep</sub></td>
-    <td align="center"><b>Playback</b><br><sub>Sync offset, player filtering</sub></td>
+    <td align="center"><b>Playback</b><br><sub>Sync offset, player filtering, experimental features</sub></td>
   </tr>
 </table>
 </div>
