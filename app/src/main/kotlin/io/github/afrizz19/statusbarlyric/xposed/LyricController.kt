@@ -50,9 +50,6 @@ object LyricController {
     private const val LYRICS_CACHE_SIZE = 10
     private const val RETRY_COOLDOWN_MS = 15_000L
     private const val MAX_FETCH_RETRIES = 2
-
-    /** Line lyrics are already on screen during a word retry, so it can wait for slow providers. */
-    private const val WORD_RETRY_WAIT_MS = 12_000L
     private const val MOTION_LAYOUT_CLASS = "androidx.constraintlayout.motion.widget.MotionLayout"
     private const val COMPOSE_VIEW_CLASS = "androidx.compose.ui.platform.ComposeView"
 
@@ -413,26 +410,15 @@ object LyricController {
         val shownLines = if (wordRetry) engine?.lines else null
 
         io.execute {
-            val outcome = if (wordRetry) {
-                repo.fetchLyricsOutcome(
-                    artist = artist,
-                    title = title,
-                    album = album,
-                    durationMs = durationMs,
-                    preferWordSync = preferWordSync,
-                    wordUpgradeWaitMs = WORD_RETRY_WAIT_MS,
-                    shownLines = shownLines,
-                )
-            } else {
-                repo.fetchLyricsOutcome(
-                    artist = artist,
-                    title = title,
-                    album = album,
-                    durationMs = durationMs,
-                    preferWordSync = preferWordSync,
-                    onLineLyrics = { early -> main.post { showEarly(token, early) } },
-                )
-            }
+            val outcome = repo.fetchLyricsOutcome(
+                artist = artist,
+                title = title,
+                album = album,
+                durationMs = durationMs,
+                preferWordSync = preferWordSync,
+                shownLines = shownLines,
+                onLineLyrics = { early -> main.post { showEarly(token, trackKey, early) } },
+            )
             main.post {
                 // A newer track was selected while this fetch was in flight — drop it.
                 if (token != fetchToken) return@post
@@ -480,10 +466,16 @@ object LyricController {
         }
     }
 
-    /** Shows line lyrics while [token]'s fetch still looks for word timings. Its result is what gets cached. */
-    private fun showEarly(token: Int, early: LyricsResult) {
+    /**
+     * Shows line lyrics while [token]'s fetch still looks for word timings. They are cached as
+     * pending, so skipping away and back shows them at once and asks for word timings again.
+     */
+    private fun showEarly(token: Int, trackKey: String, early: LyricsResult) {
         if (token != fetchToken) return
-        engine = LyricSyncEngine(early.lines)
+        val loaded = LyricSyncEngine(early.lines)
+        lyricsCache[trackKey] = loaded
+        engine = loaded
+        wordSyncRetry.onResult(trackKey, pending = true, nowMs = SystemClock.elapsedRealtime())
         HookLog.log("$TAG: showing ${early.lines.size} lines from ${early.provider} while looking for word timings")
     }
 

@@ -141,7 +141,7 @@ Everything runs **inside the SystemUI process**. SystemUI already holds `MEDIA_C
 
 1. `ModernSystemUiLyricModule` (libxposed API 101+) or `SystemUiLyricHook` (legacy API 93) hooks `Clock.onAttachedToWindow` and delegates to `ClockInjector` to inject a `LyricView` next to the status bar `clock` (and observe `MotionLayout` Quick Settings headers read-only so the QS clock stays intact).
 2. `LyricController` ticks every **100 ms** while `MediaSessionReader` polls active media sessions every **500 ms** (filtering out browsers and video apps via `MediaSessionPolicy`).
-3. On a track change, `LyricsRepository` fetches lyrics off the main thread using a 4-thread daemon pool. If the primary provider does not respond within **1.2 s**, the next provider starts in parallel. In karaoke mode, line-level lyrics are shown as soon as they arrive while the next providers are checked (each given up to **1.5 s**) for word-level timings.
+3. On a track change, `LyricsRepository` fetches lyrics off the main thread using a 4-thread daemon pool. If the primary provider does not respond within **1.2 s**, the next provider starts in parallel. In karaoke mode, line-level lyrics are shown as soon as they arrive while the next providers are checked (each given up to **12 s**) for word-level timings.
 4. `LyricSyncEngine` binary-searches the active line for the current extrapolated playback position.
 5. The line renders in place of the clock (or sibling Compose clock view on Android 16/17), and the clock returns automatically on pause, stop, lock screen (if enabled), or Quick Settings expansion.
 

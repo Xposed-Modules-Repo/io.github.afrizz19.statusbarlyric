@@ -317,16 +317,8 @@ class LyricsRepositoryTest {
         assertEquals(SyncLevel.LINE, outcome.result.level)
     }
 
-    private fun wordFetch(repo: LyricsRepository, waitMs: Long? = null): FetchOutcome.Found {
-        val outcome = if (waitMs == null) {
-            repo.fetchLyricsOutcome("Artist", "Title", preferWordSync = true)
-        } else {
-            repo.fetchLyricsOutcome(
-                "Artist", "Title", preferWordSync = true, wordUpgradeWaitMs = waitMs,
-            )
-        }
-        return outcome as FetchOutcome.Found
-    }
+    private fun wordFetch(repo: LyricsRepository): FetchOutcome.Found =
+        repo.fetchLyricsOutcome("Artist", "Title", preferWordSync = true) as FetchOutcome.Found
 
     @Test
     fun `line lyrics are marked word pending when the other provider failed`() {
@@ -348,7 +340,7 @@ class LyricsRepositoryTest {
     }
 
     @Test
-    fun `slow word lyrics are pending at first and found by a retry that waits longer`() {
+    fun `word lyrics slower than the wait are pending`() {
         val repo = LyricsRepository(
             providers = listOf(
                 FakeProvider("betterlyrics") { found("line") },
@@ -360,13 +352,24 @@ class LyricsRepositoryTest {
             wordUpgradeWaitMs = 50L,
         )
 
-        val first = wordFetch(repo)
-        assertEquals(SyncLevel.LINE, first.result.level)
-        assertTrue(first.wordSyncPending)
+        val outcome = wordFetch(repo)
+        assertEquals(SyncLevel.LINE, outcome.result.level)
+        assertTrue(outcome.wordSyncPending)
+    }
 
-        val retry = wordFetch(repo, waitMs = 5_000L)
-        assertEquals(SyncLevel.WORD, retry.result.level)
-        assertEquals(false, retry.wordSyncPending)
+    @Test
+    fun `by default a source gets seconds to answer because line lyrics are already shown`() {
+        val repo = LyricsRepository(
+            listOf(
+                FakeProvider("lrcmux") { found("line") },
+                FakeProvider("betterlyrics") {
+                    Thread.sleep(2_200)
+                    foundWords("word")
+                },
+            )
+        )
+
+        assertEquals(SyncLevel.WORD, wordFetch(repo).result.level)
     }
 
     @Test
