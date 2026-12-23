@@ -45,7 +45,11 @@ data class LyricsResult(
  * retrying transient errors.
  */
 sealed interface FetchOutcome {
-    data class Found(val result: LyricsResult) : FetchOutcome
+    /**
+     * @param wordSyncPending word timings were wanted but [result] has none, and at least one
+     *        provider failed or did not answer in time — so asking again may still find them.
+     */
+    data class Found(val result: LyricsResult, val wordSyncPending: Boolean = false) : FetchOutcome
     data object Empty : FetchOutcome
     data object Failed : FetchOutcome
 }

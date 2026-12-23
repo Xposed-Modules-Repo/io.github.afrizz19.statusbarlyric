@@ -360,6 +360,59 @@ class LyricsRepositoryTest {
         assertEquals(SyncLevel.LINE, outcome.result.level)
     }
 
+    private fun wordFetch(repo: LyricsRepository, waitMs: Long? = null): FetchOutcome.Found {
+        val order = "betterlyrics,lrcmux"
+        val outcome = if (waitMs == null) {
+            repo.fetchLyricsOutcome("Artist", "Title", providerOrder = order, preferWordSync = true)
+        } else {
+            repo.fetchLyricsOutcome(
+                "Artist", "Title", providerOrder = order, preferWordSync = true, wordUpgradeWaitMs = waitMs,
+            )
+        }
+        return outcome as FetchOutcome.Found
+    }
+
+    @Test
+    fun `line lyrics are marked word pending when the other provider failed`() {
+        val repo = LyricsRepository(
+            listOf(FakeProvider("betterlyrics") { found("line") }, FakeProvider("lrcmux") { FetchOutcome.Failed })
+        )
+
+        assertTrue(wordFetch(repo).wordSyncPending)
+    }
+
+    @Test
+    fun `line lyrics are not word pending when every provider gave a definitive answer`() {
+        for (second in listOf(found("other line"), FetchOutcome.Empty)) {
+            val repo = LyricsRepository(
+                listOf(FakeProvider("betterlyrics") { found("line") }, FakeProvider("lrcmux") { second })
+            )
+            assertEquals(false, wordFetch(repo).wordSyncPending)
+        }
+    }
+
+    @Test
+    fun `slow word lyrics are pending at first and found by a retry that waits longer`() {
+        val repo = LyricsRepository(
+            providers = listOf(
+                FakeProvider("betterlyrics") { found("line") },
+                FakeProvider("lrcmux") {
+                    Thread.sleep(300)
+                    foundWords("word")
+                },
+            ),
+            wordUpgradeWaitMs = 50L,
+        )
+
+        val first = wordFetch(repo)
+        assertEquals(SyncLevel.LINE, first.result.level)
+        assertTrue(first.wordSyncPending)
+
+        val retry = wordFetch(repo, waitMs = 5_000L)
+        assertEquals(SyncLevel.WORD, retry.result.level)
+        assertEquals(false, retry.wordSyncPending)
+    }
+
     // ---- overall deadline ----
 
     /** Runs [block] with a private pool, so providers left blocked can't starve the shared one. */

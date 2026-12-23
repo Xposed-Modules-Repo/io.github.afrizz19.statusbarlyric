@@ -51,7 +51,8 @@ class LyricsRepository(
      *
      * When [preferWordSync] is true and a provider only returns line-level lyrics, the
      * repository keeps that result as a fallback and asks later providers for word timings
-     * (bounded by [wordUpgradeWaitMs] so a slow secondary does not hold up display).
+     * (bounded by [wordUpgradeWaitMs] so a slow secondary does not hold up display). If that
+     * leaves a provider without a definitive answer, [FetchOutcome.Found.wordSyncPending] is set.
      */
     fun fetchLyricsOutcome(
         artist: String,
@@ -60,6 +61,7 @@ class LyricsRepository(
         durationMs: Long = 0L,
         providerOrder: String? = null,
         preferWordSync: Boolean = false,
+        wordUpgradeWaitMs: Long = this.wordUpgradeWaitMs,
     ): FetchOutcome {
         val byId = providers.associateBy { it.id }
         val selected = ProviderOrder.resolve(providerOrder, providers.map { it.id })
@@ -68,7 +70,7 @@ class LyricsRepository(
         if (selected.size == 1) {
             return fetchSingle(selected[0], artist, title, album, durationMs)
         }
-        return fetchHedged(selected, artist, title, album, durationMs, preferWordSync)
+        return fetchHedged(selected, artist, title, album, durationMs, preferWordSync, wordUpgradeWaitMs)
     }
 
     private fun fetchHedged(
@@ -78,6 +80,7 @@ class LyricsRepository(
         album: String,
         durationMs: Long,
         preferWordSync: Boolean,
+        wordUpgradeWaitMs: Long,
     ): FetchOutcome {
         val completion = ExecutorCompletionService<IndexedOutcome>(executor)
         val futures = arrayOfNulls<Future<IndexedOutcome>>(selected.size)
@@ -203,6 +206,10 @@ class LyricsRepository(
                     hasWordSync(candidate.result) &&
                         (candidate === primary || isConsistentWordUpgrade(primary.result, candidate.result))
                 }?.let { return it }
+                // Null = still running at the deadline or never started.
+                if (outcomes.any { it == null || it == FetchOutcome.Failed }) {
+                    return primary.copy(wordSyncPending = true)
+                }
             }
             return primary
         }
